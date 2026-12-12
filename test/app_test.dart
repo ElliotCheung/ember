@@ -3,7 +3,12 @@ import 'package:ember/app_settings.dart';
 import 'package:ember/hw/cooling.dart';
 import 'package:ember/hw/leds.dart';
 import 'package:ember/hw/sim.dart';
+import 'package:ember/launch.dart';
+import 'package:ember/ui/desk_widget.dart';
+import 'package:ember/ui/widgets/case_picture.dart';
+import 'package:ember/ui/widgets/fan_art.dart';
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Starts the whole app against a pretend NUC, in a window of [size].
@@ -16,6 +21,11 @@ Future<SimHw> start(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  // The case picture moves for as long as a light breathes, so the tests
+  // ask for a still one, as Windows can.
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   final sim = hw ?? SimHw();
   await tester.pumpWidget(
     EmberApp(
@@ -33,6 +43,15 @@ Future<void> finish(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 13));
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(seconds: 1));
+}
+
+/// Scrolls to the control with [key], then clicks it.
+Future<void> press(WidgetTester tester, String key) async {
+  final target = find.byKey(ValueKey(key));
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
 }
 
 Future<void> go(WidgetTester tester, String page) async {
@@ -60,8 +79,7 @@ void main() {
     tester,
   ) async {
     final sim = await start(tester);
-    await tester.tap(find.byKey(const ValueKey('fan-mode-0')));
-    await tester.pumpAndSettle();
+    await press(tester, 'fan-mode-0');
     expect(find.text('Switch the fans to Quiet?'), findsOneWidget);
     expect(sim.log, isEmpty);
 
@@ -69,8 +87,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(sim.log, isEmpty);
 
-    await tester.tap(find.byKey(const ValueKey('fan-mode-0')));
-    await tester.pumpAndSettle();
+    await press(tester, 'fan-mode-0');
     await tester.tap(find.byKey(const ValueKey('confirm-cooling')));
     await tester.pumpAndSettle();
     expect(sim.log, hasLength(1));
@@ -79,18 +96,190 @@ void main() {
     expect(find.text('The fans are on Quiet'), findsOneWidget);
 
     // Asked once per run: the next change goes straight through.
-    await tester.tap(find.byKey(const ValueKey('fan-mode-2')));
-    await tester.pumpAndSettle();
+    await press(tester, 'fan-mode-2');
     expect(sim.log, hasLength(2));
     expect(readCooling(sim, null).activeMode, 2);
+    await finish(tester);
+  });
+
+  testWidgets('a fan level is confirmed, held, shown and let go', (
+    tester,
+  ) async {
+    final sim = await start(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('fan-level-now'))).data,
+      'Automatic',
+    );
+    expect(
+      tester
+          .widget<Button>(find.byKey(const ValueKey('fan-release')))
+          .onPressed,
+      isNull,
+    );
+
+    // The arrow keys move the drawn slider, and it stops at both ends.
+    final slider = find.byKey(const ValueKey('fan-level-slider'));
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    await tester.tap(slider);
+    await tester.pumpAndSettle();
+    String pick() => tester
+        .widget<Text>(find.byKey(const ValueKey('fan-level-pick')))
+        .textSpan!
+        .toPlainText();
+    // A click in the middle lands near the middle of 30 to 99.
+    expect(int.parse(pick().split(' ').first), inInclusiveRange(62, 67));
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(pick(), '30 %');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(pick(), '30 %');
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(pick(), '99 %');
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(pick(), '52 %');
+    expect(sim.log, isEmpty);
+
+    await press(tester, 'fan-hold');
+    expect(find.text('Hold the fans at 52 %?'), findsOneWidget);
+    expect(sim.log, isEmpty);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(sim.log, isEmpty);
+
+    await press(tester, 'fan-hold');
+    await tester.tap(find.byKey(const ValueKey('confirm-hold')));
+    await tester.pumpAndSettle();
+    expect(sim.log, hasLength(1));
+    expect(sim.log.single, startsWith('fan table'));
+    var now = readCooling(sim, null);
+    expect(now.fanLevel, 52);
+    expect(now.activeMode, 1);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('fan-level-now'))).data,
+      'Held at 52 %',
+    );
+    expect(find.text('The fans are held at 52 %'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fan-held-note')), findsOneWidget);
+    // No mode is shown as running while the fans ignore its curve.
+    expect(find.text('Running now'), findsNothing);
+    expect(find.text('Held at 52 %'), findsWidgets);
+
+    await press(tester, 'fan-release');
+    expect(sim.log, hasLength(2));
+    now = readCooling(sim, null);
+    expect(now.fixedSpeed, isFalse);
+    expect(now.activeMode, 1);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('fan-level-now'))).data,
+      'Automatic',
+    );
+    expect(find.byKey(const ValueKey('fan-held-note')), findsNothing);
+
+    // Asked once per run, and a mode lets go of a level as well.
+    await press(tester, 'fan-hold');
+    expect(sim.log, hasLength(3));
+    expect(readCooling(sim, null).fanLevel, 52);
+    await press(tester, 'fan-mode-2');
+    await tester.tap(find.byKey(const ValueKey('confirm-cooling')));
+    await tester.pumpAndSettle();
+    now = readCooling(sim, null);
+    expect(now.fixedSpeed, isFalse);
+    expect(now.activeMode, 2);
+    await finish(tester);
+  });
+
+  testWidgets('a held fan level is let go when the NUC runs hot', (
+    tester,
+  ) async {
+    final sim = await start(tester);
+    await press(tester, 'fan-hold');
+    await tester.tap(find.byKey(const ValueKey('confirm-hold')));
+    await tester.pumpAndSettle();
+    expect(readCooling(sim, null).fanLevel, 60);
+    await tester.pump(const Duration(seconds: 5));
+    expect(readCooling(sim, null).fanLevel, 60);
+    expect(find.byKey(const ValueKey('fan-guard')), findsNothing);
+
+    // It keeps watching on another page too.
+    await go(tester, 'lights');
+    sim.gpuCelsius = 96;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+    expect(readCooling(sim, null).fixedSpeed, isFalse);
+    await go(tester, 'cooling');
+    expect(find.byKey(const ValueKey('fan-guard')), findsOneWidget);
+    expect(find.textContaining('96 °C'), findsWidgets);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('fan-level-now'))).data,
+      'Automatic',
+    );
+    await press(tester, 'fan-guard-ok');
+    expect(find.byKey(const ValueKey('fan-guard')), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a level cannot be held where the fans are read only', (
+    tester,
+  ) async {
+    final sim = await start(tester, hw: SimHw(ec: EcKind.nuc23));
+    await tester.ensureVisible(find.byKey(const ValueKey('fan-level')));
+    await tester.pumpAndSettle();
+    await press(tester, 'fan-hold');
+    expect(find.byKey(const ValueKey('confirm-hold')), findsNothing);
+    expect(sim.log, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('the drawn fans turn, and stand still when asked to', (
+    tester,
+  ) async {
+    await start(tester);
+    Iterable<double> angles() => tester
+        .widgetList<Transform>(
+          find.descendant(
+            of: find.byType(FanSketch),
+            matching: find.byType(Transform),
+          ),
+        )
+        .map((t) => t.transform.storage[1]);
+    expect(find.byType(FanSketch), findsNWidgets(2));
+    expect(find.byType(ThermoSketch), findsWidgets);
+    final still = angles().toList();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(angles().toList(), still);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final first = angles().toList();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(angles().toList(), isNot(first));
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final stopped = angles().toList();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(angles().toList(), stopped);
     await finish(tester);
   });
 
   testWidgets('a power preset is applied and shown as running', (tester) async {
     final sim = await start(tester);
     await tester.ensureVisible(find.byKey(const ValueKey('power-LOW POWER')));
-    await tester.tap(find.byKey(const ValueKey('power-LOW POWER')));
-    await tester.pumpAndSettle();
+    await press(tester, 'power-LOW POWER');
     await tester.tap(find.byKey(const ValueKey('confirm-cooling')));
     await tester.pumpAndSettle();
     final limit = readCooling(sim, null).limit!;
@@ -105,8 +294,7 @@ void main() {
     final sim = await start(tester, hw: SimHw(powerLocked: true));
     expect(find.textContaining('locked the power limit'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('power-LOW POWER')));
-    await tester.tap(find.byKey(const ValueKey('power-LOW POWER')));
-    await tester.pumpAndSettle();
+    await press(tester, 'power-LOW POWER');
     expect(find.byKey(const ValueKey('confirm-cooling')), findsNothing);
     expect(sim.log, isEmpty);
     await finish(tester);
@@ -121,23 +309,19 @@ void main() {
     expect(find.text('Skull'), findsOneWidget);
     expect(find.text('Front light 3'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('swatch-Red')));
-    await tester.pumpAndSettle();
+    await press(tester, 'swatch-Red');
     expect(readLeds(sim, null).zones.first.rgb, 0xFF0000);
 
-    await tester.tap(find.byKey(const ValueKey('light-item-1-2')));
-    await tester.pumpAndSettle();
+    await press(tester, 'light-item-1-2');
     final power = readLeds(sim, null).zones.first;
     expect(behaviorNames[power.values[1]!], 'Pulsing');
     // The speed row appears once the light is no longer solid.
     expect(find.text('Speed'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('lights-keep')));
-    await tester.pumpAndSettle();
+    await press(tester, 'lights-keep');
     expect(sim.saved, isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('lights-off')));
-    await tester.pumpAndSettle();
+    await press(tester, 'lights-off');
     expect(
       readLeds(sim, null).zones.map((z) => z.indicator),
       everyElement(Indicator.off),
@@ -150,12 +334,9 @@ void main() {
   ) async {
     final sim = await start(tester);
     await go(tester, 'lights');
-    await tester.tap(find.byKey(const ValueKey('zone-2')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('light-group-When asleep')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('swatch-Green')));
-    await tester.pumpAndSettle();
+    await press(tester, 'zone-2');
+    await press(tester, 'light-group-When asleep');
+    await press(tester, 'swatch-Green');
     final skull = readLeds(sim, null).zones[1];
     expect(skull.name, 'Skull');
     // Items 9 to 11 are the asleep colour; the lit colour is untouched.
@@ -172,8 +353,7 @@ void main() {
   ) async {
     final sim = await start(tester, hw: SimHw(elevated: false));
     expect(find.byKey(const ValueKey('admin-banner')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('fan-mode-0')));
-    await tester.pumpAndSettle();
+    await press(tester, 'fan-mode-0');
     expect(find.byKey(const ValueKey('confirm-cooling')), findsNothing);
     expect(sim.log, isEmpty);
 
@@ -210,7 +390,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.1.0 hardware report'));
+    expect(text.data, contains('Ember 0.2.0 hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);
@@ -248,5 +428,103 @@ void main() {
     expect(find.text('Ember could not start'), findsOneWidget);
     expect(find.text('ember_hw.dll was not found'), findsOneWidget);
     await finish(tester);
+  });
+
+  testWidgets('lights: the case picture shows each light and picks one', (
+    tester,
+  ) async {
+    final sim = await start(tester);
+    await go(tester, 'lights');
+    // The pretend NUC lists five lights; the drawing has those and no more.
+    for (final type in [0, 2, 4, 5, 6]) {
+      expect(find.byKey(ValueKey('case-zone-$type')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('case-zone-1')), findsNothing);
+    expect(find.byKey(const ValueKey('case-zone-3')), findsNothing);
+
+    // Picking the skull in the drawing opens its settings below.
+    await tester.tap(find.byKey(const ValueKey('case-zone-2')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CasePicture>(find.byType(CasePicture)).selected, 2);
+    expect(find.text('Skull'), findsNWidgets(2));
+    await press(tester, 'swatch-Blue');
+    expect(readLeds(sim, null).zones[1].rgb, 0x0066FF);
+    // The drawing is given what the firmware now says.
+    final shown = tester
+        .widget<CasePicture>(find.byType(CasePicture))
+        .zones
+        .firstWhere((zone) => zone.type == 2);
+    expect(litColor(shown, const Color(0xFF000000)), const Color(0xFF0066FF));
+    await finish(tester);
+  });
+
+  testWidgets('lights: a breathing light breathes in the picture', (
+    tester,
+  ) async {
+    await start(tester);
+    // Windows allows animation here, unlike in the other tests.
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.tap(find.byKey(const ValueKey('side-lights')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.hasRunningAnimations, isTrue);
+    // Leaving the page stops it.
+    await tester.tap(find.byKey(const ValueKey('side-cooling')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CasePicture), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('monitor: the button starts the desktop widget', (tester) async {
+    final asked = <List<String>>[];
+    final usual = launchEmber;
+    launchEmber = (arguments) async => asked.add(arguments);
+    addTearDown(() => launchEmber = usual);
+    await start(tester);
+    await go(tester, 'monitor');
+    await tester.tap(find.byKey(const ValueKey('monitor-widget')));
+    await tester.pumpAndSettle();
+    expect(asked, [
+      ['--widget', '--demo'],
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('the desktop widget shows the readings and only reads', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(300, 176);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final asked = <List<String>>[];
+    final usual = launchEmber;
+    launchEmber = (arguments) async => asked.add(arguments);
+    addTearDown(() => launchEmber = usual);
+    final sim = SimHw();
+    await tester.pumpWidget(
+      DeskWidgetApp(settings: AppSettings.memory(), backend: SimBackend(sim)),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Processor'), findsOneWidget);
+    expect(find.text('Temperature'), findsOneWidget);
+    expect(find.text('Memory'), findsOneWidget);
+    expect(find.text('Graphics'), findsOneWidget);
+    expect(find.text('Fan'), findsOneWidget);
+    final load = tester.widget<Text>(find.byKey(const ValueKey('widget-load')));
+    expect(load.textSpan!.toPlainText(), matches(RegExp(r'^\d+ %$')));
+    expect(sim.log, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('widget-open')));
+    await tester.pump();
+    expect(asked, [
+      ['--demo'],
+    ]);
+    // Closing and dragging ask the window, which a test does not have.
+    await tester.tap(find.byKey(const ValueKey('widget-close')));
+    await tester.drag(find.text('Processor'), const Offset(30, 10));
+    await tester.pump(const Duration(seconds: 1));
+    expect(sim.log, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
   });
 }

@@ -3,6 +3,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import '../../hub.dart';
 import '../../hw/leds.dart';
 import '../theme.dart';
+import '../widgets/case_picture.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
 
@@ -116,6 +117,27 @@ class _LightsPageState extends State<LightsPage> {
               icon: AppIcons.info,
             )
           else ...[
+            Panel(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Column(
+                children: [
+                  CasePicture(
+                    zones: zones,
+                    selected: zone!.type,
+                    onSelect: (type) => setState(() {
+                      _selected = type;
+                      _draft.clear();
+                    }),
+                  ),
+                  Text(
+                    'Each light as it is set now. Click one to change it.',
+                    style: context.caption,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             TileGrid(
               minWidth: 170,
               children: [
@@ -126,8 +148,8 @@ class _LightsPageState extends State<LightsPage> {
                     note: z.indicator == null
                         ? 'Unknown setting'
                         : Indicator.name(z.indicator!),
-                    leading: _Lamp(_lit(context, z)),
-                    selected: z.type == zone!.type,
+                    leading: _Lamp(litColor(z, context.accent)),
+                    selected: z.type == zone.type,
                     onPressed: () => setState(() {
                       _selected = z.type;
                       _draft.clear();
@@ -136,25 +158,12 @@ class _LightsPageState extends State<LightsPage> {
               ],
             ),
             const SizedBox(height: 16),
-            _editor(context, zone!),
+            _editor(context, zone),
           ],
         ],
       );
     },
   );
-
-  /// The colour a light is showing, or null when it is dark or unknown.
-  Color? _lit(BuildContext context, LedZone zone) {
-    if (zone.indicator == null || zone.indicator == Indicator.off) return null;
-    final rgb = zone.rgb;
-    if (rgb != null) return Color(0xFF000000 | rgb);
-    for (final item in zone.items) {
-      if (item.kind == ItemKind.dualColor) {
-        return _dual(zone.color, zone.values[item.index] ?? 0);
-      }
-    }
-    return context.accent;
-  }
 
   Widget _editor(BuildContext context, LedZone zone) {
     final indicator = zone.indicator;
@@ -466,12 +475,6 @@ class _LightsPageState extends State<LightsPage> {
 
   bool _hexFocused = false;
 }
-
-Color _dual(ColorKind kind, int value) => value == 0
-    ? const Color(0xFF2E7DFF)
-    : kind == ColorKind.blueWhite
-    ? const Color(0xFFFFFFFF)
-    : const Color(0xFFFFB000);
 
 /// A small round lamp: the light's colour when lit, an empty ring when dark.
 class _Lamp extends StatelessWidget {

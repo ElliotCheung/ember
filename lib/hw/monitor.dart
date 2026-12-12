@@ -48,6 +48,23 @@ class Reading {
     this.temperatures,
   });
 
+  /// The warmest temperature in this reading, from whatever could be read:
+  /// the controller's own sensors, the graphics card, Windows' thermal
+  /// zones. Null when nothing reported one.
+  double? get hottest {
+    final all = <double>[
+      if (temperatures != null) ...[
+        temperatures!.cpu.toDouble(),
+        temperatures!.dgpu.toDouble(),
+        temperatures!.igpu.toDouble(),
+      ],
+      for (final gpu in gpus)
+        if (gpu.celsius != null) gpu.celsius!.toDouble(),
+      ?zone,
+    ].where((c) => c > 0 && c < 130);
+    return all.isEmpty ? null : all.reduce((a, b) => a > b ? a : b);
+  }
+
   double? get memoryUsed {
     final total = memoryTotal, free = memoryFree;
     if (total == null || free == null || total == 0) return null;

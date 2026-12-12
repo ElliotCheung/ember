@@ -53,9 +53,11 @@ jobs:
       - name: Start the built app
         run: |
           $exe = (Resolve-Path build/windows/x64/runner/Release/ember.exe).Path
-          foreach ($mode in 'demo', 'this computer') {
+          foreach ($mode in 'demo', 'this computer', 'widget') {
             $started = if ($mode -eq 'demo') {
               Start-Process $exe -ArgumentList '--demo' -PassThru
+            } elseif ($mode -eq 'widget') {
+              Start-Process $exe -ArgumentList '--widget' -PassThru
             } else {
               Start-Process $exe -PassThru
             }

@@ -77,9 +77,20 @@ String buildReport(RawHw hw, String appVersion) {
     'controller table: '
     '${cooling.table == null ? 'not read' : hex(cooling.table!)}',
   );
+  final records = fanRecords(cooling.ec, cooling.table, cooling.fanCount);
+  for (final (fan, record) in records.indexed) {
+    line(
+      'fan ${fan + 1}: curve ${hex(record.curve)}, '
+      '${record.held ? 'held at ${record.percent} %' : 'following its curve'}',
+    );
+  }
   line(
     'running: ${cooling.activeMode == null ? 'no preset matches' : fanModeName(cooling.activeMode!)}'
-    '${cooling.fixedSpeed ? ', a fan is pinned to a fixed speed' : ''}',
+    '${cooling.fanLevel != null
+        ? ', every fan held at ${cooling.fanLevel} %'
+        : cooling.fixedSpeed
+        ? ', a fan is held at a fixed level'
+        : ''}',
   );
   if (cooling.driverPresent) {
     for (final section in const [1, 2]) {

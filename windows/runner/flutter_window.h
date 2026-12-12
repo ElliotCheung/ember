@@ -14,7 +14,10 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  // |widget| is true for the desktop widget's window, which can be placed,
+  // dragged and closed from the app.
+  explicit FlutterWindow(const flutter::DartProject& project,
+                         bool widget = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -27,6 +30,9 @@ class FlutterWindow : public Win32Window {
  private:
   // The project to run.
   flutter::DartProject project_;
+
+  // Whether this is the desktop widget's window.
+  bool widget_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

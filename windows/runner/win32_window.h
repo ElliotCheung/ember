@@ -36,6 +36,11 @@ class Win32Window {
   // |Show| is called. Returns true if the window was created successfully.
   bool Create(const std::wstring& title, const Point& origin, const Size& size);
 
+  // Creates the desktop widget's window instead: no frame, no taskbar
+  // button, always on top, |size| in logical pixels, in the bottom right
+  // corner of the main screen's work area.
+  bool CreateWidget(const std::wstring& title, const Size& size);
+
   // Show the current window. Returns true if the window was successfully shown.
   bool Show();
 

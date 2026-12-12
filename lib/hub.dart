@@ -17,7 +17,11 @@ import 'hw/report.dart';
 class Hub extends ChangeNotifier {
   final Backend backend;
   final String version;
-  Hub(this.backend, {this.version = '0.1.0'});
+
+  /// A copy that only watches, such as the desktop widget: it never writes,
+  /// so it leaves the fan guard to the main window.
+  final bool readOnly;
+  Hub(this.backend, {this.version = '0.2.0', this.readOnly = false});
 
   LedState? leds;
   CoolingState? cooling;
@@ -31,6 +35,18 @@ class Hub extends ChangeNotifier {
 
   /// Whether a fan or power change has been confirmed once in this run.
   bool confirmedCooling = false;
+
+  /// Whether holding the fans at a level has been confirmed in this run.
+  bool confirmedHold = false;
+
+  /// Set when Ember itself let go of a held fan level because the NUC ran
+  /// hot: the temperature it read and when. Cleared by the next hold or by
+  /// the person.
+  ({int celsius, DateTime at, String? problem})? guard;
+
+  /// At or above this, twice in a row, a held fan level is let go.
+  static const guardCelsius = 90;
+  int _hot = 0;
 
   Future<void> _queue = Future.value();
   Timer? _timer;
@@ -61,6 +77,7 @@ class Hub extends ChangeNotifier {
       final l = await _run(readLeds, null);
       cooling = c;
       leds = l;
+      _retime();
       await sample();
     } on Object catch (error) {
       leds ??= LedState(problem: _plain(error));
@@ -82,6 +99,8 @@ class Hub extends ChangeNotifier {
         load = [...load.skip(load.length >= 60 ? 1 : 0), cpu];
       }
       _notify();
+      _sampling = false;
+      await _guardFans(next);
     } on Object {
       // A missed reading is not worth a message; the next one follows.
     } finally {
@@ -89,15 +108,51 @@ class Hub extends ChangeNotifier {
     }
   }
 
+  /// While a fan level is held, nothing but Ember reacts to heat. So Ember
+  /// keeps reading, and when the warmest temperature it can see stays at
+  /// [guardCelsius] or above for two readings it hands the fans back to
+  /// the firmware's curve.
+  Future<void> _guardFans(Reading now) async {
+    final state = cooling;
+    if (readOnly || state == null || !state.fixedSpeed || busy) {
+      _hot = 0;
+      return;
+    }
+    final hottest = now.hottest;
+    if (hottest == null || hottest < guardCelsius) {
+      _hot = 0;
+      return;
+    }
+    if (++_hot < 2) return;
+    _hot = 0;
+    final problem = await _write(() => _cooling(_run(releaseFanLevel, null)));
+    guard = (celsius: hottest.round(), at: DateTime.now(), problem: problem);
+    _notify();
+  }
+
+  void dismissGuard() {
+    guard = null;
+    _notify();
+  }
+
   /// Polls while a page that shows live numbers is open.
   set watching(bool value) {
     if (value == _watching) return;
     _watching = value;
-    _timer?.cancel();
-    _timer = null;
-    if (value && !_disposed) {
+    _retime();
+  }
+
+  /// Readings run while a page shows them, and for as long as a fan level
+  /// is held, whichever page is open.
+  void _retime() {
+    final want =
+        !_disposed && (_watching || (!readOnly && cooling?.fixedSpeed == true));
+    if (want && _timer == null) {
       unawaited(sample());
       _timer = Timer.periodic(const Duration(seconds: 2), (_) => sample());
+    } else if (!want) {
+      _timer?.cancel();
+      _timer = null;
     }
   }
 
@@ -152,6 +207,17 @@ class Hub extends ChangeNotifier {
   Future<String?> chooseFanMode(int mode) =>
       _write(() => _cooling(_run(setFanMode, mode)));
 
+  /// Holds every fan at [percent] until a mode is chosen or the level is
+  /// let go.
+  Future<String?> holdFans(int percent) => _write(() async {
+    await _cooling(_run(setFanLevel, percent));
+    guard = null;
+  });
+
+  /// Lets go of a held level; the fans follow the firmware's curve again.
+  Future<String?> releaseFans() =>
+      _write(() => _cooling(_run(releaseFanLevel, null)));
+
   Future<String?> choosePower(String name) =>
       _write(() => _cooling(_run(applyPowerProfile, name)));
 
@@ -167,6 +233,8 @@ class Hub extends ChangeNotifier {
         // Keep the last picture; the failure itself is what gets reported.
       }
       rethrow;
+    } finally {
+      _retime();
     }
   }
 

@@ -1,13 +1,30 @@
 #include "flutter_window.h"
 
+#include <cstdint>
 #include <optional>
+#include <variant>
 
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+
+// A whole number sent from the app, whichever width it travelled in.
+std::optional<int64_t> AsInteger(const flutter::EncodableValue& value) {
+  if (const auto* narrow = std::get_if<int32_t>(&value)) {
+    return *narrow;
+  }
+  if (const auto* wide = std::get_if<int64_t>(&value)) {
+    return *wide;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool widget)
+    : project_(project), widget_(widget) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -43,6 +60,63 @@ bool FlutterWindow::OnCreate() {
           }
           SetDarkMode(*dark);
           result->Success();
+        } else if (widget_ && call.method_name() == "place") {
+          // Put the widget back where it was left, if that is still on a
+          // screen.
+          const auto* at =
+              std::get_if<flutter::EncodableList>(call.arguments());
+          std::optional<int64_t> x, y;
+          if (at != nullptr && at->size() == 2) {
+            x = AsInteger((*at)[0]);
+            y = AsInteger((*at)[1]);
+          }
+          if (!x || !y) {
+            result->Error("bad_argument", "place expects two whole numbers");
+            return;
+          }
+          HWND window = GetHandle();
+          RECT frame;
+          if (window == nullptr || !GetWindowRect(window, &frame)) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          const LONG width = frame.right - frame.left;
+          const LONG height = frame.bottom - frame.top;
+          const POINT centre = {static_cast<LONG>(*x) + width / 2,
+                                static_cast<LONG>(*y) + height / 2};
+          if (*x < -100000 || *x > 100000 || *y < -100000 || *y > 100000 ||
+              MonitorFromPoint(centre, MONITOR_DEFAULTTONULL) == nullptr) {
+            result->Success(flutter::EncodableValue(false));
+            return;
+          }
+          SetWindowPos(window, nullptr, static_cast<int>(*x),
+                       static_cast<int>(*y), 0, 0,
+                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+          result->Success(flutter::EncodableValue(true));
+        } else if (widget_ && call.method_name() == "drag") {
+          // Hand the mouse to Windows to move the window, as a title bar
+          // would. This returns when the person lets go.
+          HWND window = GetHandle();
+          if (window == nullptr) {
+            result->Success();
+            return;
+          }
+          ReleaseCapture();
+          SendMessage(window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+          RECT frame;
+          window = GetHandle();
+          if (window == nullptr || !GetWindowRect(window, &frame)) {
+            result->Success();
+            return;
+          }
+          result->Success(flutter::EncodableValue(flutter::EncodableList{
+              flutter::EncodableValue(static_cast<int32_t>(frame.left)),
+              flutter::EncodableValue(static_cast<int32_t>(frame.top))}));
+        } else if (widget_ && call.method_name() == "close") {
+          result->Success();
+          if (HWND window = GetHandle()) {
+            PostMessage(window, WM_CLOSE, 0, 0);
+          }
         } else {
           result->NotImplemented();
         }

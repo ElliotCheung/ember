@@ -100,5 +100,14 @@ abstract final class AppIcons {
   /// desktop-tower
   static const computer = IconData(0xe562, fontFamily: _font);
 
+  /// x
+  static const close = IconData(0xe4f6, fontFamily: _font);
+
+  /// app-window
+  static const window = IconData(0xe5da, fontFamily: _font);
+
+  /// picture-in-picture
+  static const widget = IconData(0xe64c, fontFamily: _font);
+
   static const _font = 'Phosphor';
 }

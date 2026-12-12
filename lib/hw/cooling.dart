@@ -7,8 +7,10 @@ import 'raw.dart';
 // service does them: the firmware hands out its presets over WMI, and
 // Intel's NUC Performance Driver puts one of them into the embedded
 // controller or the processor. Ember only ever sends a preset the firmware
-// itself supplied, unchanged. It has no custom fan curve and no fixed fan
-// speed.
+// itself supplied. A fan mode sends it unchanged. A fan level sends it with
+// one thing changed, each fan's hold byte, which tells the controller to
+// run that fan at a share of full speed instead of following the curve.
+// There is no custom fan curve.
 
 abstract final class Wmi {
   static const capability = 'PlatformCapabilityReport';
@@ -192,8 +194,12 @@ class CoolingState {
   /// The mode whose preset equals that table, when one does.
   final int? activeMode;
 
-  /// Someone has pinned a fan to a fixed speed (Ember never does).
+  /// At least one fan is held at a fixed level instead of following its
+  /// curve.
   final bool fixedSpeed;
+
+  /// The level in percent when every fan is held at the same one.
+  final int? fanLevel;
 
   final List<FanReading> fans;
 
@@ -222,6 +228,7 @@ class CoolingState {
     required this.table,
     required this.activeMode,
     required this.fixedSpeed,
+    required this.fanLevel,
     required this.fans,
     required this.temperatures,
     required this.profiles,
@@ -235,6 +242,17 @@ class CoolingState {
     for (var mode = 0; mode < 3; mode++)
       if (modeMask & (1 << mode) != 0) mode,
   ];
+
+  /// The mode the fans go back to when a held level is let go: the one
+  /// whose curve is loaded now, else the BIOS choice, else Balanced.
+  int? get restMode {
+    for (final mode in [activeMode, biosMode, 1, 0, 2]) {
+      if (mode != null && modes.contains(mode) && presets[mode] != null) {
+        return mode;
+      }
+    }
+    return null;
+  }
 
   PowerProfile? get activeProfile {
     final now = limit;
@@ -362,30 +380,69 @@ List<PowerProfile> powerProfilesOf(Uint8List? report) {
   return profiles;
 }
 
-/// The controller's table laid out like a preset's fan records, so the two
-/// can be compared: fan `i` starts at `14 * i`.
-Uint8List? _records(EcKind ec, Uint8List? table) {
-  if (table == null) return null;
-  return switch (ec) {
-    EcKind.nuc21 when table.length > 17 => Uint8List.fromList([
-      ...table.sublist(0, 14),
-      ...table.sublist(17),
-    ]),
-    EcKind.nuc22 => table,
-    _ => null,
-  };
+/// One fan's entry in the controller's table.
+class FanRecord {
+  /// The twelve bytes of its curve, as a preset carries them.
+  final Uint8List curve;
+
+  /// The fan is held at one level instead of following the curve.
+  final bool held;
+
+  /// That level in percent; meaningful only while [held].
+  final int percent;
+  const FanRecord(this.curve, {required this.held, required this.percent});
+}
+
+/// The controller's table, fan by fan.
+///
+/// The layouts are the ones Intel's driver itself uses when it stores a
+/// table (read from the driver, not from the old service, whose own reading
+/// of them was only right for the first fan or two). 2021 controllers keep
+/// "held" and its level in two bytes after the curve, with a longer gap
+/// after the first fan; 2022 controllers keep both in one byte and space
+/// the fans sixteen bytes apart.
+List<FanRecord> fanRecords(EcKind ec, Uint8List? table, int fans) {
+  if (table == null || fans <= 0 || fans > 6) return const [];
+  final out = <FanRecord>[];
+  for (var fan = 0; fan < fans; fan++) {
+    final int at;
+    final bool held;
+    final int percent;
+    switch (ec) {
+      case EcKind.nuc21:
+        at = fan == 0 ? 0 : 17 + 15 * (fan - 1);
+        if (at + 14 > table.length) return const [];
+        held = table[at + 12] == 1;
+        percent = table[at + 13];
+      case EcKind.nuc22:
+        at = 16 * fan;
+        if (at + 14 > table.length) return const [];
+        held = table[at + 12] & 0x80 != 0;
+        percent = table[at + 12] & 0x7f;
+      default:
+        return const [];
+    }
+    out.add(
+      FanRecord(
+        Uint8List.sublistView(table, at, at + 12),
+        held: held,
+        percent: percent,
+      ),
+    );
+  }
+  return out;
 }
 
 /// Whether the controller is running [preset]: the twelve curve bytes of
 /// every fan agree.
 bool tableMatches(EcKind ec, Uint8List? table, Uint8List preset, int fans) {
-  final records = _records(ec, table);
-  if (records == null || fans <= 0) return false;
-  for (var fan = 0; fan < fans; fan++) {
+  final records = fanRecords(ec, table, fans);
+  if (records.isEmpty) return false;
+  for (var fan = 0; fan < records.length; fan++) {
     for (var i = 0; i < 12; i++) {
-      final a = 14 * fan + i, b = 3 + 14 * fan + i;
-      if (a >= records.length || b >= preset.length) return false;
-      if (records[a] != preset[b]) return false;
+      final b = 3 + 14 * fan + i;
+      if (b >= preset.length) return false;
+      if (records[fan].curve[i] != preset[b]) return false;
     }
   }
   return true;
@@ -485,11 +542,11 @@ CoolingState readCooling(RawHw hw, void _) {
   for (final entry in presets.entries) {
     if (tableMatches(ec, table, entry.value, fanCount)) active = entry.key;
   }
-  final fixed = switch (ec) {
-    EcKind.nuc21 => table != null && table.length > 13 && table[12] == 1,
-    EcKind.nuc22 => table != null && table.length > 12 && table[12] & 0x80 != 0,
-    _ => false,
-  };
+  final records = fanRecords(ec, table, fanCount);
+  final held = [
+    for (final record in records)
+      if (record.held) record.percent,
+  ];
 
   return CoolingState(
     capability: capability ?? Uint8List(0),
@@ -503,7 +560,13 @@ CoolingState readCooling(RawHw hw, void _) {
     presets: presets,
     table: table,
     activeMode: active,
-    fixedSpeed: fixed,
+    fixedSpeed: held.isNotEmpty,
+    fanLevel:
+        held.isNotEmpty &&
+            held.length == records.length &&
+            held.every((p) => p == held.first)
+        ? held.first
+        : null,
     fans: fans,
     temperatures: temperatures,
     profiles: profiles,
@@ -514,26 +577,92 @@ CoolingState readCooling(RawHw hw, void _) {
   );
 }
 
-/// Applies one of the firmware's own fan modes: its ninety-byte preset goes
-/// to the controller unchanged. Returns the state read afterwards.
-CoolingState setFanMode(RawHw hw, int mode) {
-  final before = readCooling(hw, null);
-  final block = before.fanBlock;
-  if (block != null) throw HwException(block);
-  final preset = before.presets[mode];
-  if (mode < 0 || mode > 2 || !before.modes.contains(mode) || preset == null) {
+Uint8List _presetFor(CoolingState state, int? mode) {
+  final preset = mode == null ? null : state.presets[mode];
+  if (mode == null ||
+      mode < 0 ||
+      mode > 2 ||
+      !state.modes.contains(mode) ||
+      preset == null) {
     throw HwException(
-      'The firmware did not supply a ${fanModeName(mode)} preset',
+      mode == null
+          ? 'The firmware did not supply a fan preset'
+          : 'The firmware did not supply a ${fanModeName(mode)} preset',
     );
   }
   if (preset.length != 90 || preset[0] != 0) {
     throw const HwException('The firmware preset is not in the expected form');
   }
-  final code = before.ec == EcKind.nuc21
-      ? Ioctl.writeFanTable21
-      : Ioctl.writeFanTable22;
-  hw.driverIo(code, preset);
+  return preset;
+}
+
+int _tableCode(EcKind ec) =>
+    ec == EcKind.nuc21 ? Ioctl.writeFanTable21 : Ioctl.writeFanTable22;
+
+/// Applies one of the firmware's own fan modes: its ninety-byte preset goes
+/// to the controller unchanged, which also lets go of a held level. Returns
+/// the state read afterwards.
+CoolingState setFanMode(RawHw hw, int mode) {
+  final before = readCooling(hw, null);
+  final block = before.fanBlock;
+  if (block != null) throw HwException(block);
+  hw.driverIo(_tableCode(before.ec), _presetFor(before, mode));
   return readCooling(hw, null);
+}
+
+/// The lowest and highest level Ember will hold the fans at. Intel's own
+/// software took 1 to 99; below the floor a busy NUC has too little air.
+const fanLevelFloor = 30, fanLevelCeiling = 99;
+
+/// Holds every fan at [percent], whatever the temperature.
+///
+/// The request is the same one a fan mode uses: the firmware's preset for
+/// the mode in use, with each fan's "hold" bit set and the level beside it.
+/// The curve itself is not changed, so letting go is choosing a mode.
+/// Returns the state read afterwards, and fails when the controller does
+/// not report the level back.
+CoolingState setFanLevel(RawHw hw, int percent) {
+  final before = readCooling(hw, null);
+  final block = before.fanBlock;
+  if (block != null) throw HwException(block);
+  if (percent < fanLevelFloor || percent > fanLevelCeiling) {
+    throw const HwException(
+      'Ember holds the fans between $fanLevelFloor and $fanLevelCeiling '
+      'percent',
+    );
+  }
+  if (before.fanCount < 1 || before.fanCount > 6) {
+    throw const HwException('The firmware did not say how many fans there are');
+  }
+  final table = Uint8List.fromList(_presetFor(before, before.restMode));
+  for (var fan = 0; fan < before.fanCount; fan++) {
+    table[3 + 14 * fan + 12] = 0x80 | percent;
+  }
+  hw.driverIo(_tableCode(before.ec), table);
+  final after = readCooling(hw, null);
+  if (after.fanLevel != percent) {
+    throw const HwException(
+      'The fan controller did not report the level back, so treat the fans '
+      'as automatic and check their speed',
+    );
+  }
+  return after;
+}
+
+/// Lets go of a held level: the fans follow the firmware's curve again.
+CoolingState releaseFanLevel(RawHw hw, void _) {
+  final before = readCooling(hw, null);
+  final block = before.fanBlock;
+  if (block != null) throw HwException(block);
+  hw.driverIo(_tableCode(before.ec), _presetFor(before, before.restMode));
+  final after = readCooling(hw, null);
+  if (after.fixedSpeed) {
+    throw const HwException(
+      'The fan controller still reports a held level after the firmware\'s '
+      'curve was sent',
+    );
+  }
+  return after;
 }
 
 /// Applies one of the firmware's own power modes: its sustained power,

@@ -200,17 +200,25 @@ class LedZone {
       if (indicators & (1 << i) != 0) i,
   ];
 
+  /// The value of the first setting of [kind]: for a light that follows
+  /// the power state, that is its look while the computer is on.
+  int? first(ItemKind kind) {
+    for (final item in items) {
+      if (item.kind == kind) return values[item.index];
+    }
+    return null;
+  }
+
+  /// Whether the light is doing anything at all while the computer is on.
+  bool get lit =>
+      indicator != null &&
+      indicator != Indicator.off &&
+      (first(ItemKind.brightness) ?? 100) > 0;
+
   /// The lit colour as 0xRRGGBB for the first power state, if it has one.
   int? get rgb {
-    int? pick(ItemKind kind) {
-      for (final item in items) {
-        if (item.kind == kind) return values[item.index];
-      }
-      return null;
-    }
-
-    final r = pick(ItemKind.red), g = pick(ItemKind.green);
-    final b = pick(ItemKind.blue);
+    final r = first(ItemKind.red), g = first(ItemKind.green);
+    final b = first(ItemKind.blue);
     if (r == null || g == null || b == null) return null;
     return (r << 16) | (g << 8) | b;
   }

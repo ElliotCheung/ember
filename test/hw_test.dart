@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:ember/hub.dart';
 import 'package:ember/hw/cooling.dart';
 import 'package:ember/hw/leds.dart';
 import 'package:ember/hw/monitor.dart';
@@ -126,6 +127,91 @@ void main() {
         expect(writes.single.$1, code);
         expect(writes.single.$2, preset);
       }
+    });
+
+    test('holds every fan at a level with the mode\'s own request', () {
+      for (final (ec, code) in [
+        (EcKind.nuc21, Ioctl.writeFanTable21),
+        (EcKind.nuc22, Ioctl.writeFanTable22),
+      ]) {
+        final hw = _Recording(SimHw(ec: ec));
+        final before = readCooling(hw, null);
+        expect(before.fanLevel, isNull);
+        expect(before.fixedSpeed, isFalse);
+        final preset = before.presets[1]!;
+
+        final held = setFanLevel(hw, 65);
+        expect(held.fanLevel, 65);
+        expect(held.fixedSpeed, isTrue);
+        // The curve underneath is still the mode's own.
+        expect(held.activeMode, 1);
+        expect(hw.writes, hasLength(1));
+        expect(hw.writes.single.$1, code);
+        final sent = hw.writes.single.$2;
+        expect(sent, hasLength(90));
+        for (var i = 0; i < 90; i++) {
+          // Only each fan's hold byte differs from the firmware's preset.
+          expect(sent[i], i == 15 || i == 29 ? 0x80 | 65 : preset[i]);
+        }
+        expect(held.fans.map((f) => f.rpm), everyElement(greaterThan(2900)));
+
+        final free = releaseFanLevel(hw, null);
+        expect(free.fanLevel, isNull);
+        expect(free.fixedSpeed, isFalse);
+        expect(free.activeMode, 1);
+        expect(hw.writes, hasLength(2));
+        expect(hw.writes.last.$2, preset);
+
+        // Choosing a mode lets go of a level too.
+        setFanLevel(hw, 40);
+        final cool = setFanMode(hw, 2);
+        expect(cool.fixedSpeed, isFalse);
+        expect(cool.activeMode, 2);
+      }
+    });
+
+    test('refuses a level outside 30 to 99, or where it only reads', () {
+      final hw = _Recording(SimHw());
+      for (final percent in [-1, 0, 1, 29, 100, 127, 128, 200]) {
+        expect(() => setFanLevel(hw, percent), throwsA(isA<HwException>()));
+      }
+      expect(hw.writes, isEmpty);
+      final newer = _Recording(SimHw(ec: EcKind.nuc23));
+      expect(() => setFanLevel(newer, 60), throwsA(isA<HwException>()));
+      expect(() => releaseFanLevel(newer, null), throwsA(isA<HwException>()));
+      expect(newer.writes, isEmpty);
+      final plain = _Recording(SimHw(elevated: false));
+      expect(() => setFanLevel(plain, 60), throwsA(isA<HwException>()));
+      expect(plain.writes, isEmpty);
+    });
+
+    test('finds each of six fans where Intel\'s driver stores it', () {
+      // A table for six fans, every curve byte different, fans 2 and 5 held.
+      final input = Uint8List(90);
+      for (var fan = 0; fan < 6; fan++) {
+        for (var i = 0; i < 12; i++) {
+          input[3 + 14 * fan + i] = 10 * (fan + 1) + i;
+        }
+        input[3 + 14 * fan + 12] = fan == 1 || fan == 4 ? 0x80 | (40 + fan) : 0;
+        input[3 + 14 * fan + 13] = 7;
+      }
+      for (final ec in [EcKind.nuc21, EcKind.nuc22]) {
+        final records = fanRecords(ec, _driverStores(ec, input), 6);
+        expect(records, hasLength(6));
+        for (var fan = 0; fan < 6; fan++) {
+          expect(records[fan].curve, [
+            for (var i = 0; i < 12; i++) 10 * (fan + 1) + i,
+          ], reason: '$ec fan $fan');
+          expect(records[fan].held, fan == 1 || fan == 4);
+          if (records[fan].held) expect(records[fan].percent, 40 + fan);
+        }
+        expect(tableMatches(ec, _driverStores(ec, input), input, 6), isTrue);
+        final other = Uint8List.fromList(input)..[3 + 14 * 5 + 11] ^= 1;
+        expect(tableMatches(ec, _driverStores(ec, input), other, 6), isFalse);
+      }
+      expect(fanRecords(EcKind.nuc23, Uint8List(94), 2), isEmpty);
+      expect(fanRecords(EcKind.nuc21, Uint8List(20), 2), isEmpty);
+      expect(fanRecords(EcKind.nuc21, null, 2), isEmpty);
     });
 
     test('only reads on a controller it does not write to', () {
@@ -273,7 +359,7 @@ void main() {
 
   test('the hardware report reads and never writes', () {
     final hw = _Recording(SimHw());
-    final report = buildReport(hw, '0.1.0');
+    final report = buildReport(hw, '0.2.0');
     expect(report, contains('PlatformCapabilityReport'));
     expect(report, contains('preset Quiet: 00 01 00 01'));
     expect(report, contains('BALANCED: PL1 45 W'));
@@ -281,9 +367,79 @@ void main() {
     expect(hw.writes, isEmpty);
     expect((hw.inner as SimHw).log, isEmpty);
     expect(
-      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.1.0'),
+      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.2.0'),
       contains('failed'),
     );
+  });
+  group('heat guard', () {
+    // Lets a reading that was already under way finish.
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 20));
+
+    test('lets go of a held level when the NUC runs hot', () async {
+      final sim = SimHw();
+      final hub = Hub(SimBackend(sim));
+      await hub.refresh();
+      expect(await hub.holdFans(40), isNull);
+      expect(hub.cooling!.fanLevel, 40);
+      await settle();
+      await hub.sample();
+      await hub.sample();
+      expect(hub.cooling!.fanLevel, 40);
+      expect(hub.guard, isNull);
+
+      sim.gpuCelsius = 95;
+      await hub.sample();
+      // One hot reading is not enough.
+      expect(hub.cooling!.fanLevel, 40);
+      expect(hub.guard, isNull);
+      await hub.sample();
+      expect(hub.cooling!.fixedSpeed, isFalse);
+      expect(hub.cooling!.activeMode, 1);
+      expect(hub.guard!.celsius, 95);
+      expect(hub.guard!.problem, isNull);
+      expect(sim.log.where((l) => l.startsWith('fan table')), hasLength(2));
+
+      // Nothing more is sent once the fans are automatic.
+      await hub.sample();
+      await hub.sample();
+      expect(sim.log.where((l) => l.startsWith('fan table')), hasLength(2));
+      hub.dismissGuard();
+      expect(hub.guard, isNull);
+      hub.dispose();
+    });
+
+    test('a copy that only watches never lets go', () async {
+      final sim = SimHw();
+      final main = Hub(SimBackend(sim));
+      await main.refresh();
+      await main.holdFans(40);
+      await settle();
+      main.dispose();
+      final watcher = Hub(SimBackend(sim), readOnly: true);
+      await watcher.refresh();
+      sim.gpuCelsius = 99;
+      for (var i = 0; i < 4; i++) {
+        await watcher.sample();
+      }
+      expect(watcher.reading.hottest, 99);
+      expect(readCooling(sim, null).fanLevel, 40);
+      expect(watcher.guard, isNull);
+      watcher.dispose();
+    });
+
+    test('goes by the warmest temperature it can read', () {
+      expect(const Reading().hottest, isNull);
+      expect(const Reading(zone: 41.5).hottest, 41.5);
+      expect(
+        const Reading(
+          zone: 41,
+          gpus: [GpuUse('card', celsius: 77)],
+          temperatures: (dgpu: 70, cpu: 88, igpu: 0),
+        ).hottest,
+        88,
+      );
+    });
   });
 }
 
@@ -311,6 +467,33 @@ class _Recording implements RawHw {
     if (input.length > 1) writes.add((code, List.of(input)));
     return inner.driverIo(code, input);
   }
+}
+
+/// What Intel's driver leaves in the controller for a ninety-byte table, as
+/// its fan table request does it, written here a second time so the reading
+/// code is checked against something other than the pretend NUC.
+Uint8List _driverStores(EcKind ec, Uint8List input) {
+  final memory = Uint8List(100);
+  var at = 0;
+  for (var i = 3; i < 90; i++) {
+    if (ec == EcKind.nuc21) {
+      if (i % 14 == 1 && i > 14) {
+        memory[at] = input[i] >> 7;
+        memory[at + 1] = input[i] & 0x7f;
+        at += 2;
+      } else if (i == 16) {
+        at += 3;
+      } else {
+        memory[at] = input[i];
+        at += 1;
+      }
+    } else {
+      memory[at] = input[i];
+      at += 1;
+      if (i % 14 == 2 && i > 14) at += 2;
+    }
+  }
+  return Uint8List.sublistView(memory, 0, 94);
 }
 
 /// A pretend NUC whose firmware lists other power profiles.

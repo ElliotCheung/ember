@@ -28,6 +28,10 @@ class SimHw implements RawHw {
 
   bool powerLocked;
 
+  /// The graphics card's temperature, to try what Ember does when the NUC
+  /// runs hot; null for the usual gentle wave.
+  int? gpuCelsius;
+
   /// Every write that reached the pretend hardware, for the tests.
   final List<String> log = [];
 
@@ -251,15 +255,36 @@ class SimHw implements RawHw {
     return bytes;
   }
 
-  Uint8List _tableFor(Uint8List preset) {
-    final table = Uint8List(94);
-    if (ec == EcKind.nuc21) {
-      table.setAll(0, preset.sublist(3, 17));
-      table.setAll(17, preset.sublist(17, 90));
-    } else {
-      table.setAll(0, preset.sublist(3, 90));
+  /// Stores a table the way Intel's driver does, byte for byte.
+  Uint8List _tableFor(Uint8List input) {
+    final table = Uint8List(100);
+    var at = 0;
+    for (var i = 3; i < 90; i++) {
+      if (ec == EcKind.nuc21) {
+        if (i % 14 == 1 && i > 14) {
+          table[at] = input[i] >> 7;
+          table[at + 1] = input[i] & 0x7f;
+          at += 2;
+        } else if (i == 16) {
+          at += 3;
+        } else {
+          table[at++] = input[i];
+        }
+      } else {
+        table[at++] = input[i];
+        if (i % 14 == 2 && i > 14) at += 2;
+      }
     }
-    return table;
+    return Uint8List.sublistView(table, 0, 94);
+  }
+
+  /// The level each fan is held at, or null while it follows its curve.
+  List<int?> get _held {
+    final records = fanRecords(ec, _table, 2);
+    return [
+      for (var fan = 0; fan < 2; fan++)
+        fan < records.length && records[fan].held ? records[fan].percent : null,
+    ];
   }
 
   int get _mode {
@@ -310,15 +335,20 @@ class SimHw implements RawHw {
         return Uint8List.fromList(_table);
       case Ioctl.readFanSpeed:
         final base = const [1100, 1700, 2600][_mode];
-        final cpu = base + (300 * _wave(7)).round();
-        final gpu = base - 200 + (250 * _wave(11, 1)).round();
+        final held = _held;
+        final cpu = held[0] != null
+            ? 48 * held[0]! + (30 * _wave(7)).round()
+            : base + (300 * _wave(7)).round();
+        final gpu = held[1] != null
+            ? 46 * held[1]! + (30 * _wave(11, 1)).round()
+            : base - 200 + (250 * _wave(11, 1)).round();
         final data = Uint8List(18);
         data.setAll(0, [1, cpu >> 8, cpu & 0xff, 2, gpu >> 8, gpu & 0xff]);
         return data;
       case Ioctl.readTemperatures:
         final data = Uint8List(15);
         data.setAll(0, [
-          48 + (6 * _wave(9)).round(),
+          gpuCelsius ?? 48 + (6 * _wave(9)).round(),
           58 + (10 * _wave(5)).round() - 4 * _mode,
           55 + (6 * _wave(6)).round(),
         ]);
@@ -346,7 +376,7 @@ class SimHw implements RawHw {
       'gpus': [
         {
           'name': 'NVIDIA GeForce RTX 2060',
-          'celsius': 48 + (6 * _wave(9)).round(),
+          'celsius': gpuCelsius ?? 48 + (6 * _wave(9)).round(),
           'load': (22 * _wave(4)).round(),
           'memoryTotal': 6 * gib,
           'memoryUsed': (1.1 * gib).round(),

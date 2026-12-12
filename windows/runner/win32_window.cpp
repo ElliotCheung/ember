@@ -156,6 +156,47 @@ bool Win32Window::Create(const std::wstring& title,
   return OnCreate();
 }
 
+bool Win32Window::CreateWidget(const std::wstring& title, const Size& size) {
+  Destroy();
+
+  const wchar_t* window_class =
+      WindowClassRegistrar::GetInstance()->GetWindowClass();
+
+  const POINT corner = {0, 0};
+  HMONITOR monitor = MonitorFromPoint(corner, MONITOR_DEFAULTTOPRIMARY);
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  double scale_factor = dpi / 96.0;
+  const int width = Scale(size.width, scale_factor);
+  const int height = Scale(size.height, scale_factor);
+  const int margin = Scale(16, scale_factor);
+
+  RECT work = {0, 0, width + 2 * margin, height + 2 * margin};
+  MONITORINFO info = {};
+  info.cbSize = sizeof(info);
+  if (GetMonitorInfo(monitor, &info)) {
+    work = info.rcWork;
+  }
+
+  HWND window = CreateWindowEx(
+      WS_EX_TOOLWINDOW | WS_EX_TOPMOST, window_class, title.c_str(), WS_POPUP,
+      work.right - width - margin, work.bottom - height - margin, width,
+      height, nullptr, nullptr, GetModuleHandle(nullptr), this);
+
+  if (!window) {
+    return false;
+  }
+
+  // Rounded corners where Windows has them (Windows 11); elsewhere this
+  // fails and the widget is simply square.
+  const DWORD kCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+  const int kRound = 2;                // DWMWCP_ROUND
+  DwmSetWindowAttribute(window, kCornerPreference, &kRound, sizeof(kRound));
+
+  UpdateTheme(window);
+
+  return OnCreate();
+}
+
 bool Win32Window::Show() {
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }

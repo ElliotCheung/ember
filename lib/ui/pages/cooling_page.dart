@@ -6,11 +6,12 @@ import '../../hub.dart';
 import '../../hw/cooling.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/fan_art.dart';
 import '../widgets/kit.dart';
 
 /// Fan behaviour and processor power. Both are a choice between presets
-/// that the firmware itself supplies; Ember has no curve editor and no
-/// fixed fan speed.
+/// that the firmware itself supplies. The fans can also be held at one
+/// level, in percent; Ember has no curve editor.
 class CoolingPage extends StatelessWidget {
   final Hub hub;
   const CoolingPage({super.key, required this.hub});
@@ -24,7 +25,7 @@ class CoolingPage extends StatelessWidget {
         title: 'Cooling',
         lead:
             'Fan behaviour and processor power, from the presets built into '
-            'this NUC\'s firmware.',
+            'this NUC\'s firmware, and a fixed fan level when you want one.',
         actions: [
           Tooltip(
             message: 'Read this computer again',
@@ -61,54 +62,62 @@ class CoolingPage extends StatelessWidget {
     final reading = hub.reading;
     final fans = reading.fans.isNotEmpty ? reading.fans : state.fans;
     final temps = reading.temperatures ?? state.temperatures;
+    final level = state.fanLevel;
     final tiles = [
       for (final fan in fans)
-        Stat(
+        PictureStat(
+          picture: FanSketch(rpm: fan.rpm, held: state.fixedSpeed),
           label: fan.name,
           value: '${fan.rpm}',
           unit: 'rpm',
-          icon: AppIcons.cooling,
+          note: level != null
+              ? 'Held at $level %'
+              : fan.rpm == 0
+              ? 'Standing still'
+              : null,
         ),
       if (temps != null) ...[
         if (temps.cpu > 0)
-          Stat(
+          PictureStat(
+            picture: ThermoSketch(celsius: temps.cpu),
             label: 'Processor',
             value: '${temps.cpu}',
             unit: '°C',
-            icon: AppIcons.temperature,
           ),
         if (temps.dgpu > 0)
-          Stat(
+          PictureStat(
+            picture: ThermoSketch(celsius: temps.dgpu),
             label: 'Graphics card',
             value: '${temps.dgpu}',
             unit: '°C',
-            icon: AppIcons.temperature,
           ),
       ] else ...[
         for (final gpu in reading.gpus)
           if (gpu.celsius != null)
-            Stat(
+            PictureStat(
+              picture: ThermoSketch(celsius: gpu.celsius!),
               label: gpu.name,
               value: '${gpu.celsius}',
               unit: '°C',
-              icon: AppIcons.temperature,
             ),
         if (reading.zone != null)
-          Stat(
+          PictureStat(
+            picture: ThermoSketch(celsius: reading.zone!.round()),
             label: 'Warmest thermal zone',
             value: reading.zone!.toStringAsFixed(0),
             unit: '°C',
             note: 'As Windows reports it',
-            icon: AppIcons.temperature,
           ),
       ],
     ];
     if (tiles.isEmpty) return const SizedBox.shrink();
-    return TileGrid(minWidth: 180, children: tiles);
+    return TileGrid(minWidth: 230, children: tiles);
   }
 
   List<Widget> _fans(BuildContext context, CoolingState state) {
     final block = state.fanBlock;
+    final held = state.fixedSpeed;
+    final guard = hub.guard;
     return [
       const SectionTitle(
         'Fan mode',
@@ -121,12 +130,22 @@ class CoolingPage extends StatelessWidget {
         Notice(block, icon: AppIcons.info),
         const SizedBox(height: 12),
       ],
-      if (state.fixedSpeed) ...[
-        const Notice(
-          'Another program has pinned a fan to a fixed speed. Choosing a '
-          'mode here puts the firmware\'s curve back.',
+      if (guard != null) ...[
+        Notice(
+          key: const ValueKey('fan-guard'),
+          guard.problem == null
+              ? 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
+                    'put the fans back on automatic.'
+              : 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
+                    'tried to put the fans back on automatic, but could not: '
+                    '${guard.problem}',
           icon: AppIcons.warning,
           tone: ChipTone.warn,
+          action: Button(
+            key: const ValueKey('fan-guard-ok'),
+            onPressed: hub.dismissGuard,
+            child: const Text('Got it'),
+          ),
         ),
         const SizedBox(height: 12),
       ],
@@ -138,14 +157,13 @@ class CoolingPage extends StatelessWidget {
                 key: ValueKey('fan-mode-$mode'),
                 title: fanModeNames[mode],
                 note: fanModeNotes[mode],
-                icon: const [
-                  AppIcons.quiet,
-                  AppIcons.balanced,
-                  AppIcons.cool,
-                ][mode],
-                selected: state.activeMode == mode,
+                leading: Breeze(
+                  strength: mode + 1,
+                  selected: !held && state.activeMode == mode,
+                ),
+                selected: !held && state.activeMode == mode,
                 chips: [
-                  if (state.activeMode == mode)
+                  if (!held && state.activeMode == mode)
                     const StatusChip(
                       'Running now',
                       tone: ChipTone.ok,
@@ -153,13 +171,26 @@ class CoolingPage extends StatelessWidget {
                     ),
                   if (state.biosMode == mode) const StatusChip('BIOS setting'),
                 ],
-                onPressed: block != null || hub.busy || state.activeMode == mode
+                onPressed:
+                    block != null ||
+                        hub.busy ||
+                        (!held && state.activeMode == mode)
                     ? null
                     : () => _chooseFan(context, mode),
               ),
           ],
         ),
-      if (state.modes.isNotEmpty &&
+      if (state.modes.isNotEmpty && held)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(
+            'The fans are held at a fixed level, so no mode is running. '
+            'Choosing one lets go of the level.',
+            key: const ValueKey('fan-held-note'),
+            style: context.caption,
+          ),
+        )
+      else if (state.modes.isNotEmpty &&
           state.activeMode == null &&
           state.table != null)
         Padding(
@@ -170,8 +201,22 @@ class CoolingPage extends StatelessWidget {
             style: context.caption,
           ),
         ),
+      if (state.modes.isNotEmpty) ...[
+        const SectionTitle(
+          'Fan level',
+          note:
+              'The controller takes a share of full speed, in percent, not a '
+              'number of turns a minute. The speed that comes of it shows at '
+              'the top of this page.',
+        ),
+        _FanLevel(hub: hub, state: state),
+      ],
     ];
   }
+
+  static String _clock(DateTime at) =>
+      '${at.hour.toString().padLeft(2, '0')}:'
+      '${at.minute.toString().padLeft(2, '0')}';
 
   List<Widget> _power(BuildContext context, CoolingState state) {
     final block = state.powerBlock;
@@ -283,7 +328,8 @@ class CoolingPage extends StatelessWidget {
     if (!context.mounted) return;
     if (problem != null) {
       showProblem(context, 'The fan mode did not change', help: problem);
-    } else if (hub.cooling?.activeMode == mode) {
+    } else if (hub.cooling?.activeMode == mode &&
+        hub.cooling?.fixedSpeed == false) {
       showToast(context, 'The fans are on $name');
     } else {
       showProblem(
@@ -314,5 +360,202 @@ class CoolingPage extends StatelessWidget {
     } else {
       showToast(context, 'Processor power is on ${profile.label}');
     }
+  }
+}
+
+/// Holding the fans at one level: a slider, the hold and the way back.
+class _FanLevel extends StatefulWidget {
+  final Hub hub;
+  final CoolingState state;
+  const _FanLevel({required this.hub, required this.state});
+
+  @override
+  State<_FanLevel> createState() => _FanLevelState();
+}
+
+class _FanLevelState extends State<_FanLevel> {
+  late int _percent = widget.state.fanLevel ?? 60;
+
+  @override
+  void didUpdateWidget(_FanLevel old) {
+    super.didUpdateWidget(old);
+    final now = widget.state.fanLevel;
+    if (now != null && now != old.state.fanLevel) _percent = now;
+  }
+
+  Future<void> _hold() async {
+    final hub = widget.hub;
+    final percent = _percent;
+    final guarded = hub.reading.hottest != null;
+    final yes =
+        hub.confirmedHold ||
+        await showDialog<bool>(
+              context: context,
+              builder: (context) => ContentDialog(
+                title: Text(
+                  'Hold the fans at $percent %?',
+                  style: context.serif(20),
+                ),
+                content: Text(
+                  'Every fan will run at $percent % of its full speed '
+                  'whatever the temperature. The fans no longer speed up '
+                  'when the NUC gets hot, so under heavy work it can run '
+                  'hotter than it would on a fan mode.\n\n'
+                  '${guarded ? 'While Ember is open it goes back to '
+                            'automatic if it reads ${Hub.guardCelsius} °C or '
+                            'more. With Ember closed, nothing does that.' : 'Ember cannot read a temperature on this computer right '
+                            'now, so nothing will go back to automatic for '
+                            'you.'}\n\n'
+                  'Ember asks the fan controller through Intel\'s NUC '
+                  'Performance Driver and reads the level back. Choosing a '
+                  'fan mode or restarting the computer undoes it.',
+                  style: context.body,
+                ),
+                actions: [
+                  Button(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('confirm-hold'),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text('Hold at $percent %'),
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+    if (!yes || !mounted) return;
+    hub.confirmedHold = true;
+    final problem = await hub.holdFans(percent);
+    if (!mounted) return;
+    if (problem != null) {
+      showProblem(context, 'The fans are not held', help: problem);
+    } else {
+      showToast(context, 'The fans are held at $percent %');
+    }
+  }
+
+  Future<void> _release() async {
+    final hub = widget.hub;
+    final problem = await hub.releaseFans();
+    if (!mounted) return;
+    if (problem != null) {
+      showProblem(context, 'The fans are still held', help: problem);
+    } else {
+      final mode = hub.cooling?.activeMode;
+      showToast(
+        context,
+        mode == null
+            ? 'The fans are automatic again'
+            : 'The fans are automatic again, on ${fanModeNames[mode]}',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hub = widget.hub, state = widget.state;
+    final block = state.fanBlock;
+    final level = state.fanLevel;
+    final free = block == null && !hub.busy;
+    final rest = state.restMode;
+    return Panel(
+      key: const ValueKey('fan-level'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  level != null
+                      ? 'Held at $level %'
+                      : state.fixedSpeed
+                      ? 'A fan is held at a fixed level'
+                      : 'Automatic',
+                  key: const ValueKey('fan-level-now'),
+                  style: context.bodyStrong,
+                ),
+              ),
+              if (state.fixedSpeed)
+                const StatusChip(
+                  'Not following temperature',
+                  tone: ChipTone.warn,
+                  icon: AppIcons.warning,
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            state.fixedSpeed
+                ? 'The fans stay at this level however warm the NUC gets, '
+                      'until you go back to automatic.'
+                : 'The fans follow the mode above. Pick a level to hold them '
+                      'at one speed instead.',
+            style: context.caption,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text('$fanLevelFloor', style: context.caption),
+              const SizedBox(width: 4),
+              Expanded(
+                child: HandSlider(
+                  key: const ValueKey('fan-level-slider'),
+                  value: _percent,
+                  min: fanLevelFloor,
+                  max: fanLevelCeiling,
+                  unit: 'percent',
+                  onChanged: free ? (v) => setState(() => _percent = v) : null,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text('$fanLevelCeiling', style: context.caption),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 74,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: '$_percent', style: context.serif(26)),
+                      TextSpan(text: ' %', style: context.bodySecondary),
+                    ],
+                  ),
+                  key: const ValueKey('fan-level-pick'),
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const ValueKey('fan-hold'),
+                onPressed: free && _percent != level ? _hold : null,
+                child: Text('Hold at $_percent %'),
+              ),
+              Button(
+                key: const ValueKey('fan-release'),
+                onPressed: free && state.fixedSpeed && rest != null
+                    ? _release
+                    : null,
+                child: const Text('Back to automatic'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'While a level is held and Ember is open, Ember goes back to '
+            'automatic if it reads ${Hub.guardCelsius} °C or more. With '
+            'Ember closed, nothing does that.',
+            style: context.caption,
+          ),
+        ],
+      ),
+    );
   }
 }

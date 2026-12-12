@@ -2,8 +2,10 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../hub.dart';
 import '../../hw/monitor.dart';
+import '../../launch.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/kit.dart';
 
 String _gb(int bytes) =>
     (bytes / (1 << 30)).toStringAsFixed(bytes >= 10 << 30 ? 0 : 1);
@@ -33,6 +35,32 @@ class MonitorPage extends StatelessWidget {
       return PageFrame(
         title: 'Monitor',
         lead: 'Load, temperatures, fans and space, read every two seconds.',
+        actions: [
+          Button(
+            key: const ValueKey('monitor-widget'),
+            onPressed: () async {
+              try {
+                await launchEmber(['--widget', if (hub.demo) '--demo']);
+              } on Object catch (error) {
+                if (context.mounted) {
+                  showProblem(
+                    context,
+                    'The desktop widget did not open',
+                    help: '$error',
+                  );
+                }
+              }
+            },
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(AppIcons.widget, size: 16),
+                SizedBox(width: 8),
+                Text('Open desktop widget'),
+              ],
+            ),
+          ),
+        ],
         children: [
           TileGrid(
             children: [

@@ -7,10 +7,13 @@ import 'app_settings.dart';
 import 'hw/native.dart';
 import 'hw/raw.dart';
 import 'hw/sim.dart';
+import 'ui/desk_widget.dart';
+import 'ui/window_frame.dart';
 
 /// `ember.exe` talks to this computer. `ember.exe --demo` shows the same
-/// screens against a pretend NUC and touches nothing.
-void main(List<String> arguments) {
+/// screens against a pretend NUC and touches nothing. `ember.exe --widget`
+/// is the small desktop widget, which only reads.
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   final demo = arguments.contains('--demo') || !Platform.isWindows;
   Backend backend;
@@ -26,11 +29,15 @@ void main(List<String> arguments) {
       backend = SimBackend();
     }
   }
+  final settings = AppSettings.load();
+  if (arguments.contains('--widget')) {
+    // Back where it was left, before it is first shown.
+    final at = settings.widgetAt;
+    if (at != null) await WidgetWindow.place(at.$1, at.$2);
+    runApp(DeskWidgetApp(settings: settings, backend: backend));
+    return;
+  }
   runApp(
-    EmberApp(
-      settings: AppSettings.load(),
-      backend: backend,
-      startupProblem: problem,
-    ),
+    EmberApp(settings: settings, backend: backend, startupProblem: problem),
   );
 }
