@@ -1,0 +1,24 @@
+name: ember
+description: Ember, lights, cooling and monitoring for Intel NUC, for Windows.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.4
+  fluent_ui: 4.17.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - images/mark.png
+  fonts:
+    - family: Phosphor
+      fonts:
+        - asset: fonts/Phosphor.ttf

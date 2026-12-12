@@ -1,0 +1,78 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate development SDK
+        run: '"FLUTTER_SDK_ROOT=$env:LOCALAPPDATA/EmberDev" >> $env:GITHUB_ENV'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.FLUTTER_SDK_ROOT }}/flutter
+          key: windows-flutter-${{ hashFiles('tool/bootstrap_flutter.ps1') }}
+      - name: Bootstrap pinned SDK
+        run: ./tool/bootstrap_flutter.ps1
+      - name: Analyze and test
+        run: |
+          $flutter = "$env:FLUTTER_SDK_ROOT/flutter/bin/flutter.bat"
+          & $flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Dependencies do not match the lockfile.' }
+          & $flutter analyze
+          if ($LASTEXITCODE -ne 0) { throw 'Analysis failed.' }
+          & $flutter test --no-pub --reporter expanded
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+      - name: Build
+        run: |
+          & "$env:FLUTTER_SDK_ROOT/flutter/bin/flutter.bat" build windows --release --no-pub
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+      - name: Try the built helper on this computer (read only)
+        run: |
+          $env:EMBER_HW_DLL = (Resolve-Path build/windows/x64/runner/Release/ember_hw.dll).Path
+          & "$env:FLUTTER_SDK_ROOT/flutter/bin/flutter.bat" test --no-pub --reporter expanded test/native_test.dart
+          if ($LASTEXITCODE -ne 0) { throw 'The built helper failed its checks.' }
+      - name: Start the built app
+        run: |
+          $exe = (Resolve-Path build/windows/x64/runner/Release/ember.exe).Path
+          foreach ($mode in 'demo', 'this computer') {
+            $started = if ($mode -eq 'demo') {
+              Start-Process $exe -ArgumentList '--demo' -PassThru
+            } else {
+              Start-Process $exe -PassThru
+            }
+            Start-Sleep -Seconds 12
+            if ($started.HasExited) { throw "ember.exe ($mode) closed by itself with code $($started.ExitCode)." }
+            Stop-Process -Id $started.Id
+            Write-Output "ember.exe ($mode) stayed open."
+          }
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/windows/x64/runner/Release dist/Ember
+          Copy-Item README.md dist/Ember/README.md
+          Get-ChildItem dist/Ember | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-windows-x64
+          path: dist/Ember
+          if-no-files-found: error
+          retention-days: 30

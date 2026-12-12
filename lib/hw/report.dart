@@ -1,0 +1,147 @@
+import 'cooling.dart';
+import 'leds.dart';
+import 'raw.dart';
+
+/// Everything Ember can read about this computer, as text to copy and send.
+/// It only reads. It holds no names, serial numbers or addresses: the model,
+/// firmware version and the firmware's own answers.
+String buildReport(RawHw hw, String appVersion) {
+  final out = StringBuffer();
+  void line([String text = '']) => out.writeln(text);
+  void section(String title) {
+    line();
+    line('== $title ==');
+  }
+
+  String guard(String Function() read) {
+    try {
+      return read();
+    } on HwException catch (error) {
+      return 'failed: $error';
+    }
+  }
+
+  line('Ember $appVersion hardware report');
+  line('Administrator: ${hw.elevated ? 'yes' : 'no'}');
+
+  section('Computer');
+  try {
+    for (final entry in hw.systemInfo().entries) {
+      line('${entry.key}: ${entry.value}');
+    }
+  } on HwException catch (error) {
+    line('failed: $error');
+  }
+
+  section('Firmware methods');
+  var methods = const <WmiMethod>[];
+  try {
+    methods = hw.wmiMethods();
+    for (final m in methods) {
+      line(
+        '${m.id.toString().padLeft(5)}  ${m.name}'
+        '  in(${m.inputs.join(', ')})  out(${m.outputs.join(', ')})',
+      );
+    }
+    if (methods.isEmpty) line('none');
+  } on HwException catch (error) {
+    line('failed: $error');
+  }
+
+  section('Capabilities');
+  final cooling = readCooling(hw, null);
+  line('report: ${hex(cooling.capability)}');
+  line('fan controller: ${ecName(cooling.ec)}');
+  for (final feature in cooling.features) {
+    if (feature.supported) {
+      line(
+        '${feature.name}: yes (interfaces 0x'
+        '${feature.interfaces.toRadixString(16)}, order ${feature.priority})',
+      );
+    }
+  }
+
+  section('Fans');
+  line('capability: ${hex(cooling.fanCapability)}');
+  line(
+    'fans: ${cooling.fanCount}, modes: '
+    '${cooling.modes.map(fanModeName).join(', ')}, BIOS mode: '
+    '${cooling.biosMode == null ? 'unknown' : fanModeName(cooling.biosMode!)}'
+    '${cooling.perFanLayout ? ', per-fan layout' : ''}',
+  );
+  for (final entry in cooling.presets.entries) {
+    line('preset ${fanModeName(entry.key)}: ${hex(entry.value)}');
+  }
+  line('driver: ${cooling.driverPresent ? 'present' : 'not found'}');
+  line(
+    'controller table: '
+    '${cooling.table == null ? 'not read' : hex(cooling.table!)}',
+  );
+  line(
+    'running: ${cooling.activeMode == null ? 'no preset matches' : fanModeName(cooling.activeMode!)}'
+    '${cooling.fixedSpeed ? ', a fan is pinned to a fixed speed' : ''}',
+  );
+  if (cooling.driverPresent) {
+    for (final section in const [1, 2]) {
+      line(
+        'speeds, section $section: '
+        '${guard(() => hex(hw.driverIo(Ioctl.readFanSpeed, [section])))}',
+      );
+    }
+    line(
+      'temperatures: '
+      '${guard(() => hex(hw.driverIo(Ioctl.readTemperatures)))}',
+    );
+  }
+
+  section('Power');
+  for (final p in cooling.profiles) {
+    line(
+      '${p.name}: PL1 ${p.pl1} W, PL2 ${p.pl2} W, tau ${p.tau} s'
+      '${p.biosDefault ? ' (BIOS choice)' : ''}',
+    );
+  }
+  final limit = cooling.limit;
+  line(
+    limit == null
+        ? 'limit: not read'
+        : 'limit: 0x${limit.raw.toRadixString(16)} = PL1 ${limit.pl1} W, '
+              'PL2 ${limit.pl2} W, tau code ${limit.tauCode}'
+              '${limit.locked ? ', locked' : ''}',
+  );
+  for (final entry in cooling.problems.entries) {
+    line('problem (${entry.key}): ${entry.value}');
+  }
+
+  section('Lights');
+  final leds = readLeds(hw, null);
+  line(
+    'methods: '
+    '${leds.link.entries.map((e) => '${e.key}=${e.value}').join(', ')}',
+  );
+  if (leds.version != null) {
+    line('specification: 0x${leds.version!.toRadixString(16)}');
+  }
+  if (leds.problem != null) line('problem: ${leds.problem}');
+  final query = leds.link[LedMethod.query];
+  if (query != null) {
+    line('types: ${guard(() => hex(hw.wmiCall(query, [0, 0, 0, 0])))}');
+  }
+  for (final zone in leds.zones) {
+    line(
+      '${zone.type} ${zone.name}: ${zone.color.name}, choices 0x'
+      '${zone.indicators.toRadixString(16)}, showing raw 0x'
+      '${zone.rawIndicator.toRadixString(16)} = '
+      '${zone.indicator == null ? 'unreadable' : Indicator.name(zone.indicator!)}',
+    );
+    if (zone.values.isNotEmpty) {
+      line(
+        '    ${zone.values.entries.map((e) => '${e.key}=${e.value}').join(' ')}',
+      );
+    }
+  }
+
+  section('Windows sensors');
+  line(guard(() => '${hw.sample()}'));
+  return out.toString();
+}

@@ -1,0 +1,380 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'cooling.dart';
+import 'leds.dart';
+import 'raw.dart';
+
+/// A pretend NUC, for the demo mode and the tests. It answers the firmware
+/// calls and driver requests the way the published interface and Intel's
+/// own service describe them, and remembers what it is told, so every
+/// screen can be tried with nothing at stake.
+///
+/// The method names for the lights are made up: real firmware has its own,
+/// which is why Ember finds them by number.
+class SimHw implements RawHw {
+  final EcKind ec;
+  final bool hasFirmware;
+
+  /// Answer "what does this light show" with the plain number instead of
+  /// its bit, as some firmware might.
+  final bool plainIndicator;
+
+  @override
+  bool elevated;
+
+  @override
+  bool driverPresent;
+
+  bool powerLocked;
+
+  /// Every write that reached the pretend hardware, for the tests.
+  final List<String> log = [];
+
+  SimHw({
+    this.ec = EcKind.nuc21,
+    this.hasFirmware = true,
+    this.plainIndicator = false,
+    this.elevated = true,
+    this.driverPresent = true,
+    this.powerLocked = false,
+  }) {
+    _table = _tableFor(_preset(1));
+  }
+
+  static const _zones = [0, 2, 4, 5, 6];
+  static const _indicatorMask = 0x67;
+
+  final Map<int, int> _indicator = {0: 0, 2: 0, 4: 1, 5: 2, 6: 5};
+  final Map<(int, int, int), int> _values = {};
+  bool saved = false;
+
+  late Uint8List _table;
+  int _limit = (65 << 3) | (1 << 15) | (15 << 17) | ((109 << 3) << 32);
+  int _tick = 0;
+
+  static const _profiles = [
+    ('MAX PERFORMANCE', 65, 109, 28),
+    ('BALANCED', 45, 64, 28),
+    ('LOW POWER', 28, 40, 8),
+  ];
+
+  int _default(int zone, int indicator, ItemSpec item) => switch (item.kind) {
+    ItemKind.brightness => 80,
+    ItemKind.behavior => zone == 2 ? 1 : 0,
+    ItemKind.frequency => 4,
+    ItemKind.red => const {0: 0x2c, 2: 0xc9, 4: 0xff, 5: 0x20, 6: 0xf0}[zone]!,
+    ItemKind.green => const {
+      0: 0x7b,
+      2: 0x6a,
+      4: 0xff,
+      5: 0xc0,
+      6: 0xa0,
+    }[zone]!,
+    ItemKind.blue => const {0: 0xe5, 2: 0x4b, 4: 0xff, 5: 0x60, 6: 0x10}[zone]!,
+    _ => 0,
+  };
+
+  @override
+  Map<String, String> systemInfo() => {
+    'manufacturer': 'Intel(R) Client Systems',
+    'product': 'NUC11PHi7',
+    'board': 'NUC11PHBi7',
+    'bios': 'PHTGL579.0077.2023.0428.1640',
+    'biosDate': '04/28/2023',
+    'processor': '11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz',
+    'windows': 'Windows Server 2025 Standard',
+    'build': '26100',
+  };
+
+  @override
+  List<WmiMethod> wmiMethods() {
+    if (!hasFirmware) {
+      throw const HwException(
+        'This computer has no Intel NUC firmware interface',
+        0x80041010,
+      );
+    }
+    const io = (['Cmd:19'], ['Data:13']);
+    return [
+      for (final (name, id) in const [
+        ('QueryLed', 3),
+        ('GetLed', 4),
+        ('SetLedIndicator', 5),
+        ('SetLedControlItem', 6),
+        ('SaveLedConfig', 7),
+        ('SwitchLedType', 8),
+        ('LedSpecVersion', 9),
+        (Wmi.capability, 0x601),
+        (Wmi.profileReport, 0x602),
+        (Wmi.accessV1, 0x603),
+      ])
+        WmiMethod(name, id, inputs: io.$1, outputs: io.$2),
+    ];
+  }
+
+  Uint8List _answer(int status, [List<int> data = const []]) =>
+      Uint8List.fromList([status, ...data, 0, 0, 0].sublist(0, 4));
+
+  int _itemMask(int indicator) {
+    var mask = 0;
+    for (final item in itemsFor(indicator, ColorKind.rgb)) {
+      mask |= 1 << item.index;
+    }
+    return mask;
+  }
+
+  ItemSpec? _item(int indicator, int index) => itemsFor(
+    indicator,
+    ColorKind.rgb,
+  ).where((item) => item.index == index).firstOrNull;
+
+  @override
+  Uint8List wmiCall(String method, List<int> input) {
+    if (!hasFirmware) {
+      throw const HwException(
+        'This computer has no Intel NUC firmware interface',
+        0x80041010,
+      );
+    }
+    final c = [...input, 0, 0, 0, 0];
+    switch (method) {
+      case 'QueryLed':
+        switch (c[0]) {
+          case 0:
+            var types = 0;
+            for (final zone in _zones) {
+              types |= 1 << zone;
+            }
+            return _answer(0, [types]);
+          case 1:
+            return _zones.contains(c[1]) ? _answer(0, [4]) : _answer(0xE2);
+          case 2:
+            return _zones.contains(c[1])
+                ? _answer(0, [_indicatorMask])
+                : _answer(0xE2);
+          case 3:
+            if (!_zones.contains(c[1])) return _answer(0xE2);
+            if (_indicatorMask & (1 << c[2]) == 0) return _answer(0xE4);
+            final mask = _itemMask(c[2]);
+            return _answer(0, [mask & 0xff, (mask >> 8) & 0xff, mask >> 16]);
+        }
+        return _answer(0xE1);
+      case 'GetLed':
+        if (!_zones.contains(c[1])) return _answer(0xE2);
+        if (c[0] == 0) {
+          final now = _indicator[c[1]]!;
+          return _answer(0, [plainIndicator ? now : 1 << now]);
+        }
+        if (c[0] == 1) {
+          final item = _item(c[2], c[3]);
+          if (item == null) return _answer(0xE4);
+          return _answer(0, [
+            _values[(c[1], c[2], c[3])] ?? _default(c[1], c[2], item),
+          ]);
+        }
+        return _answer(0xE1);
+      case 'SetLedIndicator':
+        if (!_zones.contains(c[0])) return _answer(0xE2);
+        if (c[1] > 6 || _indicatorMask & (1 << c[1]) == 0) {
+          return _answer(0xE4);
+        }
+        _indicator[c[0]] = c[1];
+        log.add('led ${c[0]} indicator ${c[1]}');
+        return _answer(0);
+      case 'SetLedControlItem':
+        if (!_zones.contains(c[0])) return _answer(0xE2);
+        final item = _item(c[1], c[2]);
+        if (item == null) return _answer(0xE4);
+        final (low, high) = itemRange(item.kind);
+        if (c[3] < low || c[3] > high) return _answer(0xE4);
+        _values[(c[0], c[1], c[2])] = c[3];
+        log.add('led ${c[0]} indicator ${c[1]} item ${c[2]} = ${c[3]}');
+        return _answer(0);
+      case 'SaveLedConfig':
+        saved = true;
+        log.add('led save');
+        return _answer(0);
+      case 'LedSpecVersion':
+        return _answer(0, [0x26, 0x01]);
+      case Wmi.capability:
+        final bytes = Uint8List(54);
+        bytes[1] = switch (ec) {
+          EcKind.nuc22 => 1,
+          EcKind.nuc23 => 3,
+          _ => 0,
+        };
+        for (final feature in const [0, 5, 7, 8]) {
+          bytes[3 + 3 * feature] = 0x80;
+          bytes[4 + 3 * feature] = 1;
+        }
+        return bytes;
+      case Wmi.accessV1 || Wmi.profileReport:
+        if (c[0] == 2 && c[1] == 1) {
+          return Uint8List.fromList([0, 1, 0, 2, 7, 1]);
+        }
+        if (c[0] == 2 && c[1] == 2) {
+          return c[2] < 3 ? _preset(c[2]) : _answer(0xE4);
+        }
+        if (c[0] == 1) {
+          final bytes = Uint8List(4 + 35 * _profiles.length);
+          bytes[3] = _profiles.length;
+          for (var i = 0; i < _profiles.length; i++) {
+            final at = 4 + 35 * i;
+            final (name, pl1, pl2, tau) = _profiles[i];
+            // The BIOS's own choice is marked with 0x80 before its name.
+            final marked = i == 1;
+            if (marked) bytes[at] = 0x80;
+            bytes.setAll(at + (marked ? 1 : 0), name.codeUnits);
+            bytes[at + 32] = pl1;
+            bytes[at + 33] = pl2;
+            bytes[at + 34] = tau;
+          }
+          return bytes;
+        }
+        return _answer(0xE1);
+    }
+    throw const HwException('The firmware does not have this function');
+  }
+
+  /// The firmware's table for a mode: two fans, fourteen bytes each.
+  Uint8List _preset(int mode) {
+    final bytes = Uint8List(90);
+    bytes[1] = 1;
+    const minDuty = [20, 30, 45], minTemp = [60, 50, 40];
+    for (var fan = 0; fan < 2; fan++) {
+      bytes.setAll(3 + 14 * fan, [
+        fan + 1, 95, minTemp[mode], minDuty[mode], 2 + mode, 35, //
+        0, 90, minTemp[mode] + 5, minDuty[mode], 2, 35, 0, 0,
+      ]);
+    }
+    return bytes;
+  }
+
+  Uint8List _tableFor(Uint8List preset) {
+    final table = Uint8List(94);
+    if (ec == EcKind.nuc21) {
+      table.setAll(0, preset.sublist(3, 17));
+      table.setAll(17, preset.sublist(17, 90));
+    } else {
+      table.setAll(0, preset.sublist(3, 90));
+    }
+    return table;
+  }
+
+  int get _mode {
+    for (var mode = 0; mode < 3; mode++) {
+      if (tableMatches(ec, _table, _preset(mode), 2)) return mode;
+    }
+    return 1;
+  }
+
+  double _wave(double period, [double phase = 0]) =>
+      0.5 + 0.5 * math.sin(_tick / period + phase);
+
+  @override
+  Uint8List driverIo(int code, [List<int> input = const []]) {
+    if (!driverPresent) {
+      throw const HwException(
+        'The Intel NUC Performance Driver is not installed or not running',
+      );
+    }
+    if (!elevated) {
+      throw const HwException(
+        'Windows only lets an administrator use the Intel NUC Performance '
+        'Driver',
+        5,
+      );
+    }
+    switch (code) {
+      case Ioctl.readPowerLimit:
+        final data = ByteData(8)
+          ..setUint64(0, _limit | (powerLocked ? 1 << 63 : 0), Endian.little);
+        return data.buffer.asUint8List();
+      case Ioctl.writePowerLimit:
+        if (input.length != 8) break;
+        _limit = ByteData.sublistView(
+          Uint8List.fromList(input),
+        ).getUint64(0, Endian.little);
+        log.add('power limit 0x${_limit.toRadixString(16)}');
+        return Uint8List(0);
+      case Ioctl.writeFanTable21 || Ioctl.writeFanTable22:
+        final right = ec == EcKind.nuc21
+            ? Ioctl.writeFanTable21
+            : Ioctl.writeFanTable22;
+        if (input.length != 90 || code != right) break;
+        _table = _tableFor(Uint8List.fromList(input));
+        log.add('fan table ${hex(input.sublist(0, 17))}');
+        return Uint8List(0);
+      case Ioctl.readFanTable:
+        return Uint8List.fromList(_table);
+      case Ioctl.readFanSpeed:
+        final base = const [1100, 1700, 2600][_mode];
+        final cpu = base + (300 * _wave(7)).round();
+        final gpu = base - 200 + (250 * _wave(11, 1)).round();
+        final data = Uint8List(18);
+        data.setAll(0, [1, cpu >> 8, cpu & 0xff, 2, gpu >> 8, gpu & 0xff]);
+        return data;
+      case Ioctl.readTemperatures:
+        final data = Uint8List(15);
+        data.setAll(0, [
+          48 + (6 * _wave(9)).round(),
+          58 + (10 * _wave(5)).round() - 4 * _mode,
+          55 + (6 * _wave(6)).round(),
+        ]);
+        return data;
+    }
+    throw const HwException('This is not a request Ember sends to the driver');
+  }
+
+  @override
+  Map<String, dynamic> sample() {
+    _tick++;
+    const gib = 1024 * 1024 * 1024;
+    return {
+      'cpuLoad': 12 + 30 * _wave(5) + 8 * _wave(1.3),
+      'memoryTotal': 32 * gib,
+      'memoryFree': ((18 - 3 * _wave(13)) * gib).round(),
+      'uptimeSeconds': 3 * 86400 + 4 * 3600 + _tick,
+      'drives': [
+        {'name': 'C:', 'total': 1000 * gib, 'free': 612 * gib},
+        {'name': 'D:', 'total': 4000 * gib, 'free': 1480 * gib},
+      ],
+      'zones': [
+        {'name': r'\_TZ.TZ00', 'celsius': 41.0 + 4 * _wave(8)},
+      ],
+      'gpus': [
+        {
+          'name': 'NVIDIA GeForce RTX 2060',
+          'celsius': 48 + (6 * _wave(9)).round(),
+          'load': (22 * _wave(4)).round(),
+          'memoryTotal': 6 * gib,
+          'memoryUsed': (1.1 * gib).round(),
+          'fanPercent': 30 + (10 * _wave(9)).round(),
+          'watts': 14.0 + 20 * _wave(4),
+        },
+      ],
+    };
+  }
+}
+
+/// Runs tasks against one [SimHw], inline.
+class SimBackend implements Backend {
+  final SimHw hw;
+  SimBackend([SimHw? hw]) : hw = hw ?? SimHw();
+
+  @override
+  bool get demo => true;
+
+  @override
+  Future<T> run<A, T>(
+    T Function(RawHw hw, A argument) task,
+    A argument,
+  ) async => task(hw, argument);
+
+  @override
+  bool relaunchElevated(List<String> arguments) {
+    hw.elevated = true;
+    return false;
+  }
+}
