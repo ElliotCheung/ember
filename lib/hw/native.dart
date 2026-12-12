@@ -122,7 +122,7 @@ class NativeHw implements RawHw {
     for (final entry
         in (jsonDecode(_text('ember_system_info')) as Map<String, dynamic>)
             .entries)
-      entry.key: '${entry.value}',
+      entry.key: '${entry.value}'.trim(),
   };
 
   @override
