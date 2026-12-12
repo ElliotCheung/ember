@@ -11,7 +11,8 @@
 //   flutter test tool/draw_icon.dart
 //
 // It writes windows/runner/resources/app_icon.ico, the mark the sidebar
-// shows (images/mark.png) and, for a look at each size,
+// shows (images/mark.png), the one the installer shows (installer/mark.png)
+// and, for a look at each size,
 // build/icon/icon_<size>.png.
 import 'dart:io';
 import 'dart:math' as math;
@@ -121,6 +122,10 @@ void main() {
     File('images/mark.png')
       ..parent.createSync(recursive: true)
       ..writeAsBytesSync(await _png(96));
+    // The corner of the installer's pages, large enough for a 250 % screen.
+    File('installer/mark.png')
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(await _png(160));
     final ico = File('windows/runner/resources/app_icon.ico')
       ..writeAsBytesSync(_ico(images));
     // ignore: avoid_print

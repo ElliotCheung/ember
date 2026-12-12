@@ -31,6 +31,7 @@ compiled and started on a plain Windows machine by the workflow in
 | Monitor | Windows counters and the NVIDIA driver | Reported working (0.1.0) |
 | Desktop widget | The same readings as the monitor | No. Its window was only compiled and started on a plain Windows machine |
 | Hardware report | Reads all of the above | Not seen |
+| Installer | Inno Setup | No. Installed, started and uninstalled on a plain Windows machine at every build |
 
 ## What it does, and what it leaves out
 
@@ -111,8 +112,10 @@ Fan speed and the controller's temperatures need administrator rights, so
 they show when the widget is started from Ember's window as administrator.
 Started plainly, the widget shows what Windows itself reports.
 
-To have it at sign-in, put a shortcut to `ember.exe --widget` in the Startup
-folder (`shell:startup`). Ember does not do that by itself.
+To have it at sign-in, tick that box in the installer, or put a shortcut to
+`ember.exe --widget` in the Startup folder (`shell:startup`). Ember does not
+do that by itself. Started at sign-in it runs plainly, without administrator
+rights.
 
 ## How it reaches the hardware
 
@@ -130,9 +133,10 @@ the monitor.
 
 ## First run
 
-1. Get the build: on GitHub, open **Actions**, the latest green *Windows
-   build*, and download the **Ember-windows-x64** artifact. Unzip it anywhere
-   and keep the files together.
+1. Get Ember: on GitHub, open **Actions** and the latest green *Windows
+   build*. Either download **Ember-setup** and run the installer in it (see
+   [Installing](#installing)), or download **Ember-windows-x64**, unzip it
+   anywhere and keep the files together.
 2. Look around without touching anything: run `ember.exe --demo`. This shows
    every screen against a pretend NUC.
 3. Run `ember.exe`, choose **Restart as administrator**, open **Hardware
@@ -156,6 +160,33 @@ the monitor.
 
 If the report shows a fan controller layout Ember does not handle (the 2023
 layout, or one mode per fan), the Cooling page says so and stays read-only.
+
+## Installing
+
+`Ember-<version>-setup.exe` copies Ember into `C:\Program Files\Ember`, adds
+**Ember** and **Ember desktop widget** to the Start menu, and lists Ember
+under *Installed apps* so it can be uninstalled from there. It asks for
+administrator rights, because the files of an app that itself runs as
+administrator should not be open to change by anyone else.
+
+Two boxes are offered, both unticked: a desktop shortcut, and opening the
+desktop widget at sign-in.
+
+What it does not do: it installs no driver and no service, leaves NUC
+Software Studio as it is, and changes no light, fan or power setting.
+Installing a newer version over an older one replaces it; Ember and its
+widget have to be closed first, and setup asks for that. Preferences live in
+`%LOCALAPPDATA%\Ember` and stay when Ember is uninstalled. A copy of Ember
+that was unzipped somewhere is not touched, and can simply be deleted.
+
+The installer is **not code-signed**. Windows will most likely show
+"Windows protected your PC" when it is opened; *More info* and then *Run
+anyway* continue. The build log prints the installer's SHA-256 for anyone
+who wants to compare.
+
+Every build installs it on the build machine, starts the installed copy,
+installs over it and uninstalls it, and fails if anything is left behind.
+It has not been run on a NUC.
 
 ## The old NUC Software Studio
 
@@ -193,6 +224,13 @@ $flutter = "$env:LOCALAPPDATA\EmberDev\flutter\bin\flutter.bat"
 & $flutter build windows --release    # build\windows\x64\runner\Release
 ```
 
+To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+installed:
+
+```powershell
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 installer\ember.iss   # dist\setup
+```
+
 To try the built helper on the computer you are at (read only):
 
 ```powershell
@@ -210,4 +248,5 @@ $env:EMBER_HW_DLL = 'build\windows\x64\runner\Release\ember_hw.dll'
 | `lib/ui/` | Screens; `theme.dart` and `widgets/kit.dart` are shared with folio and imprint; `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget |
 | `windows/runner/` | The window: the usual one, or the small borderless one for `--widget` |
 | `test/` | `hw_test.dart` and `app_test.dart` run anywhere against the pretend NUC; `native_test.dart` runs on Windows against the built helper |
+| `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
 | `tool/draw_icon.dart` | Draws the icon |

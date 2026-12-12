@@ -21,6 +21,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // Held for as long as Ember or its widget runs. The installer looks for it
+  // by this name (installer/ember.iss) and asks for Ember to be closed
+  // before it replaces or removes the files. Windows lets go of it when the
+  // process ends.
+  ::CreateMutexW(nullptr, FALSE, L"EmberRunning-02463F36-DE8E-4766-969A-02174C173D6B");
+
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =

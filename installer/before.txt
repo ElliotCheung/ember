@@ -1,0 +1,15 @@
+Ember looks after the lights, the fans, the processor power and a monitor on an Intel NUC. It is an independent project, not an Intel or ASUS product.
+
+What this setup does
+
+  - Copies Ember into Program Files and adds it to the Start menu, with a second entry for the desktop widget.
+  - Adds an uninstaller. Find it under Installed apps in Windows Settings.
+
+What it leaves alone
+
+  - It installs no driver and no service. Ember uses the Intel NUC Performance Driver that is already on a NUC which had NUC Software Studio, so keep that driver.
+  - It does not remove or change NUC Software Studio.
+  - It changes no light, fan or power setting. Ember itself changes those only when you ask it to.
+  - Nothing starts with Windows unless you tick that box on the next page.
+
+Your Ember preferences are kept in your own profile and stay there when Ember is uninstalled.

@@ -78,3 +78,89 @@ jobs:
           path: dist/Ember
           if-no-files-found: error
           retention-days: 30
+      - name: Build the installer
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 is not on this machine.' }
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
+          $out = Join-Path $PWD 'dist\setup'
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$((Resolve-Path dist/Ember).Path)" "/DOutputDir=$out" installer\ember.iss
+          if ($LASTEXITCODE -ne 0) { throw 'The installer did not compile.' }
+          $setup = Get-Item (Join-Path $out "Ember-$version-setup.exe")
+          Write-Output "$($setup.Name): $([math]::Round($setup.Length / 1MB, 1)) MB, SHA-256 $((Get-FileHash $setup.FullName -Algorithm SHA256).Hash)"
+          "EMBER_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
+          "EMBER_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install, start and uninstall with the installer
+        run: |
+          function Need($path) { if (-not (Test-Path -LiteralPath $path)) { throw "Missing after install: $path" } }
+          function Gone($path) { if (Test-Path -LiteralPath $path) { throw "Still there after uninstall: $path" } }
+          $app = Join-Path $env:ProgramFiles 'Ember'
+          $menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+          $links = @{
+            main    = Join-Path $menu 'Ember\Ember.lnk'
+            widget  = Join-Path $menu 'Ember\Ember desktop widget.lnk'
+            startup = Join-Path $menu 'Startup\Ember desktop widget.lnk'
+            desktop = Join-Path $env:PUBLIC 'Desktop\Ember.lnk'
+          }
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{02463F36-DE8E-4766-969A-02174C173D6B}_is1'
+          if (Test-Path $app) { throw "$app exists before the install." }
+
+          # A plain install first: no optional shortcut may appear by itself.
+          $log = Join-Path $env:RUNNER_TEMP 'ember-setup.log'
+          $run = Start-Process $env:EMBER_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Setup ended with code $($run.ExitCode)." }
+          foreach ($file in 'ember.exe', 'ember_hw.dll', 'flutter_windows.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets', 'README.md', 'unins000.exe') {
+            Need (Join-Path $app $file)
+          }
+          Need $links.main
+          Need $links.widget
+          Gone $links.startup
+          Gone $links.desktop
+          $entry = Get-ItemProperty $key
+          if ($entry.DisplayVersion -ne $env:EMBER_VERSION) { throw "Installed apps lists version '$($entry.DisplayVersion)'." }
+          $shell = New-Object -ComObject WScript.Shell
+          $widget = $shell.CreateShortcut($links.widget)
+          if ($widget.TargetPath -ne (Join-Path $app 'ember.exe') -or $widget.Arguments -ne '--widget') {
+            throw "The widget's shortcut runs '$($widget.TargetPath) $($widget.Arguments)'."
+          }
+          # Only administrators may change the installed files.
+          $loose = (Get-Acl $app).Access | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and
+            $_.IdentityReference -match 'Users$|Everyone$|Authenticated Users$' -and
+            $_.FileSystemRights -match 'Write|Modify|FullControl'
+          }
+          if ($loose) { $loose | Format-List; throw 'Ordinary users can change the installed files.' }
+
+          # The installed copy starts, as the window and as the widget.
+          foreach ($arguments in @('--demo'), @('--widget', '--demo')) {
+            $started = Start-Process (Join-Path $app 'ember.exe') -ArgumentList $arguments -PassThru
+            Start-Sleep -Seconds 10
+            if ($started.HasExited) { throw "The installed ember.exe ($arguments) closed by itself with code $($started.ExitCode)." }
+            Stop-Process -Id $started.Id
+            $started.WaitForExit()
+            Write-Output "The installed ember.exe ($arguments) stayed open."
+          }
+
+          # Installing over it with both boxes ticked adds the two shortcuts.
+          $run = Start-Process $env:EMBER_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon,widgetstartup', "/LOG=`"$log`"" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Setup over an installed copy ended with code $($run.ExitCode)." }
+          Need $links.startup
+          Need $links.desktop
+          $startup = $shell.CreateShortcut($links.startup)
+          if ($startup.Arguments -ne '--widget') { throw "The sign-in shortcut runs with '$($startup.Arguments)'." }
+
+          # Uninstalling takes all of it away again.
+          $run = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "Uninstall ended with code $($run.ExitCode)." }
+          for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep -Seconds 1 }
+          Gone $app
+          foreach ($link in $links.Values) { Gone $link }
+          Gone (Join-Path $menu 'Ember')
+          Gone $key
+          Write-Output 'Installed, started, installed over, and uninstalled cleanly.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-setup
+          path: dist/setup/*.exe
+          if-no-files-found: error
+          retention-days: 30
