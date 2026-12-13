@@ -19,6 +19,11 @@ level and the redrawn Cooling page. Version 0.3.0 adds the USB screen, and
 **that has not been tried on a real screen at all**: there was none to try
 it on. See [USB screen](#usb-screen).
 
+Version 0.3.1 corrects the picture of the case, whose lights were drawn in
+the wrong places, and redraws the fan on the Cooling page as a stop-frame
+film: ten drawings a second, each in a slightly different hand and a step
+further round. It changes nothing in how the fans or lights are set.
+
 Everything is built and tested against a pretend NUC that follows Intel's
 published light interface, the behaviour of Intel's own service and, for the
 fan table, Intel's NUC Performance Driver itself. The Windows build is
@@ -28,7 +33,7 @@ compiled and started on a plain Windows machine by the workflow in
 | Part | Based on | Checked on a NUC |
 |---|---|---|
 | Lights | Intel's published "WMI Interface for Intel NUC" specification | Reported working (0.1.0) |
-| Picture of the case | Photos of the NUC 11 Enthusiast | No. Which front bar is "Front light 1, 2, 3" is a guess |
+| Picture of the case | Intel's own drawings of the NUC 11 Enthusiast: the front panel figure in its Technical Product Specification and the lid in its logo plate guide | No. That the three small front lights count 1, 2, 3 from the left is Ember's reading; Intel's drawing shows them but does not number them |
 | Fan mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
 | Fan level | How Intel's NUC Performance Driver stores a fan table | **No** |
 | Processor power mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
@@ -46,7 +51,12 @@ compiled and started on a plain Windows machine by the workflow in
   state of the computer. Changes go to the firmware at once and are read
   back. *Keep after restart* asks the firmware to save them. A drawing of
   the case shows each light as it is set now, and a click on a light picks
-  it.
+  it. The drawing follows Intel's own drawings of the case: the skull on the
+  lid as a lit outline, the three small front lights in a row between the
+  card slot and the Thunderbolt socket, and the six-sided power button at
+  the far right. A light the firmware lists but Intel's drawings show no
+  place for, such as a drive light, is named under the drawing and left out
+  of it.
 - **Fan mode.** Quiet, Balanced or Cool. Ember asks the firmware for its own
   preset for that mode and hands it, unchanged, to the fan controller, then
   reads the controller back. There is **no custom fan curve**.
@@ -301,7 +311,7 @@ To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinf
 installed:
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.0 installer\ember.iss   # dist\setup
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.1 installer\ember.iss   # dist\setup
 ```
 
 To try the built helper on the computer you are at (read only):

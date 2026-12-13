@@ -265,7 +265,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     final first = angles().toList();
-    await tester.pump(const Duration(milliseconds: 100));
+    // A stop-frame film: one drawing is held for a tenth of a second, so
+    // nothing moves between two drawings.
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(angles().toList(), first);
+    await tester.pump(const Duration(milliseconds: 60));
     expect(angles().toList(), isNot(first));
 
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -276,6 +280,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(angles().toList(), stopped);
     await finish(tester);
+  });
+
+  test('a drawn fan steps round faster for a faster fan, never backwards', () {
+    expect(turnsFor(0), 0);
+    expect(turnsFor(3000), greaterThan(turnsFor(1200)));
+    // Seven blades: a step of half a blade or more between two drawings
+    // would read as turning the other way.
+    for (var rpm = 1; rpm < 20000; rpm += 50) {
+      final step = 360 * turnsFor(rpm) / fanFramesPerSecond;
+      expect(step, greaterThan(0));
+      expect(step, lessThan(360 / 7 / 2));
+    }
   });
 
   testWidgets('a power preset is applied and shown as running', (tester) async {
@@ -392,7 +408,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.3.0 hardware report'));
+    expect(text.data, contains('Ember 0.3.1 hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);
@@ -443,6 +459,24 @@ void main() {
     }
     expect(find.byKey(const ValueKey('case-zone-1')), findsNothing);
     expect(find.byKey(const ValueKey('case-zone-3')), findsNothing);
+
+    // The lights sit where Intel draws them: three small front lights in a
+    // row, one to three from the left, and the power button to their right
+    // and a little lower. The skull is on the lid, above them all.
+    Rect at(int type) =>
+        tester.getRect(find.byKey(ValueKey('case-zone-$type')));
+    for (final type in [4, 5, 6]) {
+      expect(at(type).width, lessThan(30));
+      expect(at(type).center.dy, at(4).center.dy);
+    }
+    expect(at(4).center.dx, lessThan(at(5).center.dx));
+    expect(at(5).center.dx, lessThan(at(6).center.dx));
+    expect(at(6).right, lessThan(at(0).left));
+    expect(at(0).center.dy, greaterThan(at(4).center.dy));
+    expect(at(2).bottom, lessThan(at(4).top));
+    // The drawing has no place for a drive light, and says so itself.
+    expect(CasePicture.places(1), isFalse);
+    expect(CasePicture.places(4), isTrue);
 
     // Picking the skull in the drawing opens its settings below.
     await tester.tap(find.byKey(const ValueKey('case-zone-2')));

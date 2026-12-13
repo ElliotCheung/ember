@@ -21,7 +21,7 @@ class Hub extends ChangeNotifier {
   /// A copy that only watches, such as the desktop widget: it never writes,
   /// so it leaves the fan guard to the main window.
   final bool readOnly;
-  Hub(this.backend, {this.version = '0.3.0', this.readOnly = false});
+  Hub(this.backend, {this.version = '0.3.1', this.readOnly = false});
 
   LedState? leds;
   CoolingState? cooling;

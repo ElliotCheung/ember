@@ -9,7 +9,7 @@ import '../theme.dart';
 import 'common.dart';
 import 'kit.dart';
 
-/// The cooling page's drawings: a fan that turns as fast as the real one,
+/// The cooling page's drawings: a fan that turns as a stop-frame film does,
 /// a thermometer, the three breezes of the fan modes and a slider. All of
 /// them are drawn the way the app's mark is, by a seeded [Hand]: an ink line
 /// that wavers a little, over colour that sits slightly off it.
@@ -20,54 +20,83 @@ Color _ink(BuildContext context) =>
 Offset _polar(double radius, double angle) =>
     Offset(50 + radius * math.cos(angle), 50 + radius * math.sin(angle));
 
-class _FanArt {
-  _FanArt._() {
-    final hand = Hand(31, 1.1);
+/// One drawing of the fan. A turning fan is shown as a run of these, each
+/// drawn afresh by a different hand, the way an animator redraws every frame
+/// of a film: the lines never sit quite where they sat the frame before.
+class _FanTake {
+  _FanTake(int take) {
+    final hand = Hand(31 + 17 * take, 1.25);
+    final wander = math.Random(500 + take);
+    double nudge(double reach) => (wander.nextDouble() * 2 - 1) * reach;
+    Offset stray(double reach) => Offset(nudge(reach), nudge(reach));
+
     final ring = Path()
-      ..addOval(Rect.fromCircle(center: const Offset(50, 50), radius: 45));
+      ..addOval(
+        Rect.fromCircle(center: const Offset(50, 50) + stray(0.5), radius: 45),
+      );
     ringWash = hand.shape(
-      Path()
-        ..addOval(Rect.fromCircle(center: const Offset(51.5, 51), radius: 44)),
+      Path()..addOval(
+        Rect.fromCircle(
+          center: const Offset(51.5, 51) + stray(0.9),
+          radius: 44,
+        ),
+      ),
     );
-    ringInk = hand.line(ring, 2.3, from: 0.62);
+    ringInk = hand.line(ring, 2.3, from: (0.62 + 0.17 * take) % 1);
     final blades = Path(), washes = Path();
     for (var i = 0; i < _count; i++) {
-      final a = 2 * math.pi * i / _count;
-      final blade = _blade(a);
+      final a = 2 * math.pi * i / _count + nudge(0.035);
+      final blade = _blade(a, 1 + nudge(0.03));
       washes.addPath(
-        hand.shape(blade.shift(const Offset(1.3, -0.9))),
+        hand.shape(blade.shift(const Offset(1.3, -0.9) + stray(0.7))),
         Offset.zero,
       );
-      blades.addPath(hand.line(blade, 1.5, from: 0.1), Offset.zero);
+      blades.addPath(
+        hand.line(blade, 1.5, from: 0.1 + 0.3 * wander.nextDouble()),
+        Offset.zero,
+      );
     }
     bladeWash = washes;
     bladeInk = blades;
     hubWash = hand.shape(
       Path()..addOval(
-        Rect.fromCircle(center: const Offset(50.6, 49.6), radius: 9.5),
+        Rect.fromCircle(
+          center: const Offset(50.6, 49.6) + stray(0.5),
+          radius: 9.5,
+        ),
       ),
     );
     hubInk = hand.line(
       Path()
         ..addOval(Rect.fromCircle(center: const Offset(50, 50), radius: 9.5)),
       1.6,
-      from: 0.3,
+      from: (0.3 + 0.23 * take) % 1,
     );
+    pin = const Offset(50, 50) + stray(0.4);
   }
-  static final instance = _FanArt._();
+
+  /// How many different drawings the film cycles through.
+  static const count = 6;
   static const _count = 7;
+  static final _made = <int, _FanTake>{};
+
+  /// The drawing for a frame, made the first time it is shown.
+  static _FanTake of(int frame) =>
+      _made.putIfAbsent(frame % count, () => _FanTake(frame % count));
 
   late final Path ringWash, ringInk, bladeWash, bladeInk, hubWash, hubInk;
+  late final Offset pin;
 
-  /// One swept blade, leaning the way the fan turns.
-  static Path _blade(double a) {
+  /// One swept blade, leaning the way the fan turns, [reach] times as long
+  /// as it is meant to be.
+  static Path _blade(double a, double reach) {
     final root = _polar(10.5, a - 0.32);
-    final tip = _polar(37, a + 0.2);
-    final heel = _polar(35.5, a + 0.56);
+    final tip = _polar(37 * reach, a + 0.2);
+    final heel = _polar(35.5 * reach, a + 0.56);
     final back = _polar(10.5, a + 0.36);
-    final lead = _polar(27, a - 0.3);
-    final crown = _polar(40, a + 0.4);
-    final trail = _polar(22, a + 0.62);
+    final lead = _polar(27 * reach, a - 0.3);
+    final crown = _polar(40 * reach, a + 0.4);
+    final trail = _polar(22 * reach, a + 0.62);
     return Path()
       ..moveTo(root.dx, root.dy)
       ..quadraticBezierTo(lead.dx, lead.dy, tip.dx, tip.dy)
@@ -77,13 +106,22 @@ class _FanArt {
   }
 }
 
+/// How many drawings a second a turning fan is shown in. A film drawn by
+/// hand shows each drawing for a tenth of a second or so; that is what
+/// makes it look drawn and not computed.
+const fanFramesPerSecond = 10;
+
 /// How many turns a second the drawing makes for a fan at [rpm]. A real
 /// fan turns far too fast to draw, so this is slower, but a faster fan
-/// still looks faster.
-double turnsFor(int rpm) => rpm <= 0 ? 0 : (rpm / 2400).clamp(0.15, 1.6);
+/// still looks faster. The top speed keeps each drawing less than half a
+/// blade on from the last, or the fan would seem to turn backwards.
+double turnsFor(int rpm) => rpm <= 0 ? 0 : (rpm / 6000).clamp(0.1, 0.6);
 
-/// A fan, drawn by hand. Its blades turn while [rpm] is above zero, faster
-/// for a faster fan, unless Windows is set to show no animations.
+/// A fan, drawn by hand as a stop-frame film: while [rpm] is above zero it
+/// is redrawn [fanFramesPerSecond] times a second, each drawing a step
+/// further round and in a slightly different hand, a bigger step for a
+/// faster fan. It holds one drawing while the fan stands still or Windows
+/// is set to show no animations.
 class FanSketch extends StatefulWidget {
   final int rpm;
   final double size;
@@ -101,22 +139,35 @@ class FanSketch extends StatefulWidget {
   State<FanSketch> createState() => _FanSketchState();
 }
 
+/// Which drawing of the film is showing, and how far round the blades are.
+typedef FanPose = ({int frame, double angle});
+
 class _FanSketchState extends State<FanSketch>
     with SingleTickerProviderStateMixin {
-  final _angle = ValueNotifier<double>(0.35);
-  Duration _last = Duration.zero;
+  final _pose = ValueNotifier<FanPose>((frame: 0, angle: 0.35));
+
+  /// The film frame the ticker last showed, counted from when it started.
+  int _shown = 0;
   late final Ticker _ticker = createTicker((elapsed) {
-    final seconds = (elapsed - _last).inMicroseconds / 1e6;
-    _last = elapsed;
-    _angle.value =
-        (_angle.value + 2 * math.pi * turnsFor(widget.rpm) * seconds) %
-        (2 * math.pi);
+    final due = elapsed.inMicroseconds * fanFramesPerSecond ~/ 1000000;
+    if (due == _shown) return;
+    // After a stall the fan takes up where it was, it does not leap.
+    final steps = math.min(due - _shown, 2);
+    _shown = due;
+    final pose = _pose.value;
+    _pose.value = (
+      frame: pose.frame + 1,
+      angle:
+          (pose.angle +
+              steps * 2 * math.pi * turnsFor(widget.rpm) / fanFramesPerSecond) %
+          (2 * math.pi),
+    );
   });
 
   @override
   void dispose() {
     _ticker.dispose();
-    _angle.dispose();
+    _pose.dispose();
     super.dispose();
   }
 
@@ -124,7 +175,7 @@ class _FanSketchState extends State<FanSketch>
   Widget build(BuildContext context) {
     final turning = widget.rpm > 0 && !MediaQuery.disableAnimationsOf(context);
     if (turning && !_ticker.isActive) {
-      _last = Duration.zero;
+      _shown = 0;
       _ticker.start();
     } else if (!turning && _ticker.isActive) {
       _ticker.stop();
@@ -135,30 +186,35 @@ class _FanSketchState extends State<FanSketch>
         : context.dark
         ? const Color(0xFFD8CDB8)
         : const Color(0xFFE9DFCB);
+    final accent = context.accent;
+    final dark = context.dark;
     return Semantics(
       label: widget.rpm > 0 ? 'Fan turning' : 'Fan standing still',
       child: SizedBox.square(
         dimension: widget.size,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _RingPainter(ink, context.accent, context.dark),
+        child: RepaintBoundary(
+          child: ValueListenableBuilder<FanPose>(
+            valueListenable: _pose,
+            builder: (context, pose, _) => Stack(
+              children: [
+                // The ring is redrawn too, on every other frame: it stands
+                // still, so it only shivers.
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _RingPainter(pose.frame ~/ 2, ink, accent, dark),
+                  ),
                 ),
-              ),
-            ),
-            Positioned.fill(
-              child: ValueListenableBuilder<double>(
-                valueListenable: _angle,
-                builder: (context, angle, child) =>
-                    Transform.rotate(angle: angle, child: child),
-                child: RepaintBoundary(
-                  child: CustomPaint(painter: _BladePainter(ink, blade)),
+                Positioned.fill(
+                  child: Transform.rotate(
+                    angle: pose.angle,
+                    child: CustomPaint(
+                      painter: _BladePainter(pose.frame, ink, blade),
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -166,13 +222,14 @@ class _FanSketchState extends State<FanSketch>
 }
 
 class _RingPainter extends CustomPainter {
+  final int take;
   final Color ink, accent;
   final bool dark;
-  const _RingPainter(this.ink, this.accent, this.dark);
+  const _RingPainter(this.take, this.ink, this.accent, this.dark);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final art = _FanArt.instance;
+    final art = _FanTake.of(take);
     canvas.scale(size.width / 100);
     canvas.drawPath(
       art.ringWash,
@@ -183,26 +240,32 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) =>
-      old.ink != ink || old.accent != accent || old.dark != dark;
+      old.take != take ||
+      old.ink != ink ||
+      old.accent != accent ||
+      old.dark != dark;
 }
 
 class _BladePainter extends CustomPainter {
+  /// Which drawing of the film to show.
+  final int take;
   final Color ink, blade;
-  const _BladePainter(this.ink, this.blade);
+  const _BladePainter(this.take, this.ink, this.blade);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final art = _FanArt.instance;
+    final art = _FanTake.of(take);
     canvas.scale(size.width / 100);
     canvas.drawPath(art.bladeWash, Paint()..color = blade);
     canvas.drawPath(art.bladeInk, Paint()..color = ink);
     canvas.drawPath(art.hubWash, Paint()..color = blade);
     canvas.drawPath(art.hubInk, Paint()..color = ink);
-    canvas.drawCircle(const Offset(50, 50), 1.9, Paint()..color = ink);
+    canvas.drawCircle(art.pin, 1.9, Paint()..color = ink);
   }
 
   @override
-  bool shouldRepaint(_BladePainter old) => old.ink != ink || old.blade != blade;
+  bool shouldRepaint(_BladePainter old) =>
+      old.take != take || old.ink != ink || old.blade != blade;
 }
 
 class _ThermoArt {

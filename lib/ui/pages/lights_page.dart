@@ -130,7 +130,7 @@ class _LightsPageState extends State<LightsPage> {
                     }),
                   ),
                   Text(
-                    'Each light as it is set now. Click one to change it.',
+                    _caption(zones),
                     style: context.caption,
                     textAlign: TextAlign.center,
                   ),
@@ -164,6 +164,20 @@ class _LightsPageState extends State<LightsPage> {
       );
     },
   );
+
+  /// The line under the drawing. A light with no known place on the case
+  /// is named here and left out of the drawing, not put somewhere by guess.
+  static String _caption(List<LedZone> zones) {
+    const base = 'Each light as it is set now. Click one to change it.';
+    final missing = [
+      for (final z in zones)
+        if (!CasePicture.places(z.type)) z.name,
+    ];
+    if (missing.isEmpty) return base;
+    return '$base Not in the drawing, because Ember does not know where '
+        '${missing.length == 1 ? 'it sits' : 'they sit'} on the case: '
+        '${missing.join(', ')}.';
+  }
 
   Widget _editor(BuildContext context, LedZone zone) {
     final indicator = zone.indicator;

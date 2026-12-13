@@ -11,10 +11,13 @@ import '../theme.dart';
 /// to: its colour, how bright it is, and whether it breathes, pulses or
 /// strobes. Click a light to pick it.
 ///
-/// The drawing is a sketch of an Enthusiast NUC from the front and above:
-/// the lid with its skull, the front with its sockets, the power button at
-/// the right and the front lights along the lower edge. Only the lights the
-/// firmware lists are drawn.
+/// The drawing is a sketch of the NUC 11 Enthusiast from the front and
+/// above, laid out after Intel's own drawings of the case: the lid with the
+/// skull as a lit outline; on the front, from the left, the remote's eye,
+/// the card slot, the three small front lights, the sockets and the
+/// six-sided power button at the far right, over the honeycomb vent. Only
+/// the lights the firmware lists are drawn, and a light Intel's drawings
+/// show no place for (the drive light) is left out: see [CasePicture.places].
 class CasePicture extends StatefulWidget {
   final List<LedZone> zones;
 
@@ -27,6 +30,9 @@ class CasePicture extends StatefulWidget {
     required this.selected,
     required this.onSelect,
   });
+
+  /// Whether the drawing has a place for the light of this [type].
+  static bool places(int type) => _Art.instance.lights.containsKey(type);
 
   @override
   State<CasePicture> createState() => _CasePictureState();
@@ -104,7 +110,7 @@ class _CasePictureState extends State<CasePicture>
     final types = {for (final zone in zones) zone.type};
     return LayoutBuilder(
       builder: (context, box) {
-        final width = math.min(box.maxWidth, _Art.width);
+        final width = math.min(box.maxWidth, _Art.shown);
         final scale = width / _Art.width;
         return Center(
           child: SizedBox(
@@ -179,8 +185,10 @@ class _Light {
   /// The lit shape, cut a little off its outline.
   final Path fill;
 
-  /// Holes in the lit shape that stay dark.
-  final Path? holes;
+  /// A part that shines with this light unless the firmware lists it as a
+  /// light of its own, [sharedWith]: the skull's eyes.
+  final Path? shared;
+  final int? sharedWith;
 
   /// Its outline and any detail, in ink.
   final Path ink;
@@ -199,20 +207,28 @@ class _Light {
     this.ring,
     this.reach,
     this.spread, {
-    this.holes,
+    this.shared,
+    this.sharedWith,
   });
 }
 
 /// The drawing itself, in its own units, made once. The hand is seeded, so
 /// it is the same drawing every time.
 class _Art {
-  static const width = 560.0, height = 236.0;
+  static const width = 560.0, height = 246.0;
+
+  /// The widest the drawing is shown. The front lights are small on the
+  /// real case, so the drawing may grow a little past its own units.
+  static const shown = 660.0;
 
   /// The drawing's own top margin, trimmed when it is shown.
   static const lift = 26.0;
   static final instance = _Art._();
 
   late final Path lidFill, frontFill, feet, shadow, bodyInk, detailInk;
+
+  /// The honeycomb vent under the sockets, drawn lighter than the rest.
+  late final Path ventInk;
   final lights = <int, _Light>{};
 
   _Art._() {
@@ -231,8 +247,8 @@ class _Art {
     final front = _rounded(const [
       Offset(62, 160),
       Offset(498, 160),
-      Offset(498, 226),
-      Offset(62, 226),
+      Offset(498, 236),
+      Offset(62, 236),
     ], 10);
     lidFill = brush.shape(lid.shift(const Offset(2.5, 1.5)));
     frontFill = brush.shape(front.shift(const Offset(-2, 2.5)));
@@ -240,7 +256,7 @@ class _Art {
       ..addPath(
         brush.shape(
           Path()..addRRect(
-            RRect.fromLTRBR(100, 226, 150, 236, const Radius.circular(4)),
+            RRect.fromLTRBR(100, 236, 150, 246, const Radius.circular(4)),
           ),
         ),
         const Offset(1, 1),
@@ -248,12 +264,12 @@ class _Art {
       ..addPath(
         brush.shape(
           Path()..addRRect(
-            RRect.fromLTRBR(410, 226, 460, 236, const Radius.circular(4)),
+            RRect.fromLTRBR(410, 236, 460, 246, const Radius.circular(4)),
           ),
         ),
         const Offset(1, 1),
       );
-    shadow = Path()..addOval(const Rect.fromLTRB(70, 222, 500, 252));
+    shadow = Path()..addOval(const Rect.fromLTRB(70, 232, 500, 262));
 
     bodyInk = Path()
       ..addPath(hand.line(lid, pen, from: 0.3, taper: 0.2), Offset.zero)
@@ -261,10 +277,10 @@ class _Art {
         hand.line(
           Path()
             ..moveTo(62, 166)
-            ..lineTo(62, 216)
-            ..quadraticBezierTo(62, 226, 72, 226)
-            ..lineTo(488, 226)
-            ..quadraticBezierTo(498, 226, 498, 216)
+            ..lineTo(62, 226)
+            ..quadraticBezierTo(62, 236, 72, 236)
+            ..lineTo(488, 236)
+            ..quadraticBezierTo(498, 236, 498, 226)
             ..lineTo(498, 166),
           pen,
         ),
@@ -274,56 +290,105 @@ class _Art {
       bodyInk.addPath(
         hand.line(
           Path()
-            ..moveTo(x, 228)
-            ..lineTo(x + 2, 236)
-            ..lineTo(x + 48, 236)
-            ..lineTo(x + 50, 228),
+            ..moveTo(x, 238)
+            ..lineTo(x + 2, 246)
+            ..lineTo(x + 48, 246)
+            ..lineTo(x + 50, 238),
           fine,
         ),
         Offset.zero,
       );
     }
 
-    // The front, left to right: the remote's eye, the card slot, the small
-    // socket, two large ones and the headset jack.
+    // The upper strip of the front, left to right as Intel draws it: the
+    // remote's eye, the card slot, (the three front lights, below,) the
+    // small socket, two large ones and the headset jack, with the four
+    // microphone holes above them.
+    const strip = 181.0;
     detailInk = Path();
-    void detail(Path exact) =>
-        detailInk.addPath(hand.line(exact, fine, taper: 0.4), Offset.zero);
+    void detail(Path exact, [double width = fine]) =>
+        detailInk.addPath(hand.line(exact, width, taper: 0.4), Offset.zero);
     detail(
-      Path()
-        ..addOval(Rect.fromCircle(center: const Offset(92, 186), radius: 3.5)),
-    );
-    detail(
-      Path()
-        ..moveTo(116, 186)
-        ..lineTo(176, 186),
+      Path()..addOval(
+        Rect.fromCircle(center: const Offset(88, strip), radius: 3.5),
+      ),
     );
     detail(
       Path()..addRRect(
-        RRect.fromLTRBR(204, 181, 228, 191, const Radius.circular(5)),
+        RRect.fromLTRBR(
+          108,
+          strip - 2.6,
+          166,
+          strip + 2.6,
+          const Radius.circular(2.6),
+        ),
+      ),
+      1.9,
+    );
+    detail(
+      Path()..addRRect(
+        RRect.fromLTRBR(
+          250,
+          strip - 5,
+          274,
+          strip + 5,
+          const Radius.circular(5),
+        ),
       ),
     );
-    for (final x in const [252.0, 306.0]) {
+    for (final x in const [294.0, 348.0]) {
       detail(
         Path()..addRRect(
-          RRect.fromLTRBR(x, 179, x + 36, 193, const Radius.circular(2)),
+          RRect.fromLTRBR(
+            x,
+            strip - 7,
+            x + 36,
+            strip + 7,
+            const Radius.circular(2),
+          ),
         ),
       );
     }
     detail(
       Path()
-        ..addOval(Rect.fromCircle(center: const Offset(372, 186), radius: 6)),
+        ..addOval(Rect.fromCircle(center: const Offset(408, strip), radius: 6)),
     );
+    for (final x in const [321.0, 333.0, 345.0, 357.0]) {
+      detailInk.addOval(
+        Rect.fromCircle(center: Offset(x, strip - 13.5), radius: 1.3),
+      );
+    }
 
-    Path ring(Rect around, int seed) => Hand(
+    // Power button: six-sided, at the far right, set lower than the
+    // sockets so it reaches down beside the vent.
+    const button = Offset(458, 192);
+    final buttonEdge = _hexagon(button, 18);
+
+    // The honeycomb vent fills the lower half of the front. A few cells are
+    // left undrawn, as a hand would leave them.
+    final vent = Hand(61, 0.5);
+    final gaps = math.Random(7);
+    ventInk = Path();
+    const cell = 5.6;
+    final pitch = cell * math.sqrt(3);
+    for (var row = 0; row < 3; row++) {
+      final y = 205.0 + row * cell * 1.5;
+      for (var x = 86.0 + (row.isOdd ? pitch / 2 : 0); x < 480; x += pitch) {
+        final at = Offset(x, y);
+        final skip = gaps.nextDouble() < 0.1;
+        if ((at - button).distance < 30 || skip) continue;
+        ventInk.addPath(
+          vent.line(_hexagon(at, cell - 0.9), 1.15, from: 0.2, taper: 0.5),
+          Offset.zero,
+        );
+      }
+    }
+
+    Path ring(Rect around, int seed, [double width = 3.2]) => Hand(
       seed,
       1.8,
-    ).line(Path()..addOval(around), 3.2, from: 0.62, taper: 0.55);
+    ).line(Path()..addOval(around), width, from: 0.62, taper: 0.55);
 
-    // Power button, at the right of the front.
-    const button = Offset(456, 186);
-    final buttonEdge = Path()
-      ..addOval(Rect.fromCircle(center: button, radius: 14));
     lights[0] = _Light(
       brush.shape(buttonEdge.shift(const Offset(1.5, -1))),
       Path()
@@ -331,7 +396,7 @@ class _Art {
         ..addPath(
           hand.line(
             Path()..addArc(
-              Rect.fromCircle(center: button, radius: 6.5),
+              Rect.fromCircle(center: button, radius: 6.8),
               -math.pi / 2 + 0.7,
               2 * math.pi - 1.4,
             ),
@@ -342,34 +407,24 @@ class _Art {
         ..addPath(
           hand.line(
             Path()
-              ..moveTo(button.dx, button.dy - 9)
+              ..moveTo(button.dx, button.dy - 9.5)
               ..lineTo(button.dx, button.dy - 2),
             1.8,
           ),
           Offset.zero,
         ),
-      ring(Rect.fromCircle(center: button, radius: 24), 31),
-      Rect.fromCircle(center: button, radius: 22),
+      ring(Rect.fromCircle(center: button, radius: 27), 31),
+      Rect.fromCircle(center: button, radius: 24),
       9,
     );
 
-    // Drive light, a small lamp beside the button.
-    const drive = Offset(416, 186);
-    final driveEdge = Path()
-      ..addOval(Rect.fromCircle(center: drive, radius: 5));
-    lights[1] = _Light(
-      brush.shape(driveEdge.shift(const Offset(0.8, -0.6))),
-      hand.line(driveEdge, 1.8, from: 0.2),
-      ring(Rect.fromCircle(center: drive, radius: 14), 37),
-      Rect.fromCircle(center: drive, radius: 13),
-      6,
-    );
-
-    // The skull on the lid, lying back as the lid does.
-    const centre = Offset(280, 100);
+    // The skull on the lid, lying back as the lid does. The real one is a
+    // lit outline with lit eyes, nose and teeth, so the light is a marker
+    // line under the ink one, not a filled head.
+    const centre = Offset(280, 104);
     final lie = Matrix4.identity()
       ..translateByDouble(centre.dx, centre.dy, 0, 1)
-      ..scaleByDouble(1.55, 0.98, 1, 1);
+      ..scaleByDouble(1.7, 1.06, 1, 1);
     Path lying(Path flat) => flat.transform(lie.storage);
     final skull = lying(
       Path()
@@ -394,35 +449,48 @@ class _Art {
     final nose = lying(
       Path()
         ..moveTo(0, 6)
-        ..lineTo(-3.2, 13)
-        ..lineTo(3.2, 13)
+        ..lineTo(-3.4, 13)
+        ..lineTo(3.4, 13)
         ..close(),
     );
-    final skullInk = Path()
-      ..addPath(hand.line(skull, 2.8, from: 0.55, taper: 0.2), Offset.zero)
-      ..addPath(brush.shape(nose), Offset.zero);
+    final marker = Hand(29, 1.3);
+    final skullLit = Path()
+      ..addPath(
+        marker.line(skull, 5.2, from: 0.55, taper: 0.1),
+        const Offset(1.4, -1),
+      );
     for (final x in const [-6.5, 0.0, 6.5]) {
-      skullInk.addPath(
-        hand.line(
+      skullLit.addPath(
+        marker.line(
           lying(
             Path()
-              ..moveTo(x, 19)
-              ..lineTo(x, 26),
+              ..moveTo(x, 18.5)
+              ..lineTo(x, 25),
           ),
-          1.8,
+          3.4,
+          taper: 0.2,
         ),
-        Offset.zero,
+        const Offset(0.8, -0.6),
       );
     }
-    final eyeFill = brush.shape(eyes);
+    // The nose is cut the way the marker's dots wind, so the two never
+    // cancel where they touch.
+    skullLit.addOval(
+      Rect.fromCenter(center: nose.getBounds().center, width: 9, height: 6.4),
+    );
+    final skullInk = Path()
+      ..addPath(hand.line(skull, 1.7, from: 0.55, taper: 0.2), Offset.zero)
+      ..addPath(hand.line(eyes, 1.3, from: 0.3, taper: 0.2), Offset.zero);
+    final eyeFill = brush.shape(eyes.shift(const Offset(0.9, -0.6)));
     final skullBox = skull.getBounds();
     lights[2] = _Light(
-      brush.shape(skull.shift(const Offset(2, -1.2))),
+      skullLit,
       skullInk,
-      ring(skullBox.inflate(13), 41),
+      ring(skullBox.inflate(14), 41),
       skullBox.inflate(8),
-      16,
-      holes: eyeFill,
+      11,
+      shared: eyeFill,
+      sharedWith: 3,
     );
     // The eyes are a light of their own on the cases that have them.
     final eyeBox = eyes.getBounds();
@@ -434,20 +502,36 @@ class _Art {
       8,
     );
 
-    // Front lights one to three, bars along the lower edge of the front.
-    for (final (i, x) in const [84.0, 222.0, 360.0].indexed) {
-      final bar = Path()
-        ..addRRect(
-          RRect.fromLTRBR(x, 206, x + 116, 215, const Radius.circular(4.5)),
-        );
+    // Front lights one to three: three small lamps in a row between the
+    // card slot and the small socket. Intel's drawing shows the three; that
+    // the firmware counts them from the left is Ember's reading of it.
+    for (final (i, x) in const [191.0, 208.0, 225.0].indexed) {
+      final at = Offset(x, strip);
+      final lamp = Path()..addOval(Rect.fromCircle(center: at, radius: 4.6));
       lights[4 + i] = _Light(
-        brush.shape(bar.shift(const Offset(1.5, -0.8))),
-        hand.line(bar, 1.9, from: 0.1 + 0.2 * i),
-        ring(Rect.fromLTRB(x - 12, 196, x + 128, 225), 47 + i),
-        Rect.fromLTRB(x - 4, 199, x + 120, 222),
-        9,
+        brush.shape(lamp.shift(const Offset(0.6, -0.5))),
+        hand.line(lamp, 1.5, from: 0.1 + 0.25 * i),
+        ring(Rect.fromCircle(center: at, radius: 10.5), 47 + i, 2.3),
+        Rect.fromLTRB(x - 8.5, strip - 15, x + 8.5, strip + 15),
+        6,
       );
     }
+  }
+
+  /// A six-sided outline standing on a point.
+  static Path _hexagon(Offset centre, double radius) {
+    final path = Path();
+    for (var i = 0; i < 6; i++) {
+      final a = -math.pi / 2 + i * math.pi / 3;
+      final x = centre.dx + radius * math.cos(a);
+      final y = centre.dy + radius * math.sin(a);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    return path..close();
   }
 
   /// A closed outline through [corners], each rounded by [radius].
@@ -520,24 +604,23 @@ class _LightPainter extends CustomPainter {
       final light = art.lights[zone.type]!;
       final color = litColor(zone, single);
       final glow = color == null ? 0.0 : glowAt(zone, clock.value);
+      // The skull's eyes shine with it unless they are a light themselves.
+      final own = light.shared != null && !(light.sharedWith == 3 && hasEyes);
+      final parts = [light.fill, if (own) light.shared!];
       if (color != null && glow > 0.02) {
-        canvas.drawPath(
-          light.fill,
-          Paint()
-            ..color = color.withValues(alpha: 0.75 * glow)
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, light.spread),
-        );
+        final halo = Paint()
+          ..color = color.withValues(alpha: 0.75 * glow)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, light.spread);
+        for (final part in parts) {
+          canvas.drawPath(part, halo);
+        }
       }
-      canvas.drawPath(
-        light.fill,
-        Paint()
-          ..color = color == null
-              ? unlit
-              : Color.lerp(unlit, color, 0.15 + 0.85 * glow)!,
-      );
-      // The skull's eyes are holes unless they are a light themselves.
-      if (light.holes != null && !hasEyes) {
-        canvas.drawPath(light.holes!, Paint()..color = unlit);
+      final paint = Paint()
+        ..color = color == null
+            ? unlit
+            : Color.lerp(unlit, color, 0.15 + 0.85 * glow)!;
+      for (final part in parts) {
+        canvas.drawPath(part, paint);
       }
     }
   }
@@ -562,6 +645,7 @@ class _InkPainter extends CustomPainter {
     final pen = Paint()..color = ink;
     canvas.drawPath(art.bodyInk, pen);
     canvas.drawPath(art.detailInk, pen);
+    canvas.drawPath(art.ventInk, Paint()..color = ink.withValues(alpha: .5));
     // The power button is on the case whether or not its light can be set.
     for (final type in {0, ...types}) {
       canvas.drawPath(art.lights[type]!.ink, pen);

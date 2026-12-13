@@ -359,7 +359,7 @@ void main() {
 
   test('the hardware report reads and never writes', () {
     final hw = _Recording(SimHw());
-    final report = buildReport(hw, '0.3.0');
+    final report = buildReport(hw, '0.3.1');
     expect(report, contains('PlatformCapabilityReport'));
     expect(report, contains('preset Quiet: 00 01 00 01'));
     expect(report, contains('BALANCED: PL1 45 W'));
@@ -367,7 +367,7 @@ void main() {
     expect(hw.writes, isEmpty);
     expect((hw.inner as SimHw).log, isEmpty);
     expect(
-      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.3.0'),
+      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.3.1'),
       contains('failed'),
     );
   });
