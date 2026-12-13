@@ -45,7 +45,36 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 AppMutex={#RunningMutex}
 CloseApplications=yes
-; The one entry under HKCU below is deliberate: see [Run]
+RestartApplications=no
+OutputDir={#OutputDir}
+OutputBaseFilename=Ember-{#AppVersion}-setup
+SetupIconFile=..\windows\runner\resources\app_icon.ico
+WizardStyle=modern
+WizardSmallImageFile=mark.png
+InfoBeforeFile=before.txt
+UninstallDisplayName=Ember
+UninstallDisplayIcon={app}\ember.exe
+Compression=lzma2/max
+SolidCompression=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Put a shortcut to Ember on the &desktop"; Flags: unchecked
+Name: "widgetstartup"; Description: "Open the desktop &widget at sign-in, for everyone who uses this computer"; Flags: unchecked
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\README.md"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\Ember"; Filename: "{app}\ember.exe"; WorkingDir: "{app}"
+Name: "{group}\Ember desktop widget"; Filename: "{app}\ember.exe"; Parameters: "--widget"; WorkingDir: "{app}"
+Name: "{autodesktop}\Ember"; Filename: "{app}\ember.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autostartup}\Ember desktop widget"; Filename: "{app}\ember.exe"; Parameters: "--widget"; WorkingDir: "{app}"; Tasks: widgetstartup
+
+[Run]
 Filename: "{app}\ember.exe"; Description: "Open Ember"; Flags: nowait postinstall skipifsilent
 
 [Code]
