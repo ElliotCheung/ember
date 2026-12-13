@@ -5,6 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'app_settings.dart';
 import 'hub.dart';
 import 'hw/raw.dart';
+import 'screen/control.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 import 'ui/window_frame.dart';
@@ -34,7 +35,14 @@ class _EmberAppState extends State<EmberApp> {
   void initState() {
     super.initState();
     // Reading only: nothing is written to the computer at start.
-    if (widget.startupProblem == null) unawaited(_hub.refresh());
+    if (widget.startupProblem == null) {
+      unawaited(_hub.refresh());
+      // The one thing started here is the USB screen's program, and only
+      // when it was switched on earlier and is not running now.
+      unawaited(
+        reviveScreen(widget.settings, screenControlFor(widget.backend)),
+      );
+    }
   }
 
   @override

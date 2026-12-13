@@ -386,6 +386,13 @@ class SimHw implements RawHw {
       ],
     };
   }
+
+  @override
+  Map<String, dynamic> session() => {
+    'state': 0,
+    'protocol': 2,
+    'client': 'STUDY-LAPTOP',
+  };
 }
 
 /// Runs tasks against one [SimHw], inline.

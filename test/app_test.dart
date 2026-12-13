@@ -4,6 +4,7 @@ import 'package:ember/hw/cooling.dart';
 import 'package:ember/hw/leds.dart';
 import 'package:ember/hw/sim.dart';
 import 'package:ember/launch.dart';
+import 'package:ember/screen/control.dart';
 import 'package:ember/ui/desk_widget.dart';
 import 'package:ember/ui/widgets/case_picture.dart';
 import 'package:ember/ui/widgets/fan_art.dart';
@@ -17,6 +18,7 @@ Future<SimHw> start(
   SimHw? hw,
   Size size = const Size(1280, 900),
   String? startupProblem,
+  AppSettings? settings,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -29,7 +31,7 @@ Future<SimHw> start(
   final sim = hw ?? SimHw();
   await tester.pumpWidget(
     EmberApp(
-      settings: AppSettings.memory(),
+      settings: settings ?? AppSettings.memory(),
       backend: SimBackend(sim),
       startupProblem: startupProblem,
     ),
@@ -390,7 +392,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.2.0 hardware report'));
+    expect(text.data, contains('Ember 0.3.0 hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);
@@ -527,4 +529,101 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 3));
   });
+  testWidgets('usb screen: one switch starts it, and it says how it stands', (
+    tester,
+  ) async {
+    final control = PretendScreenControl();
+    final usual = screenControlFor;
+    screenControlFor = (_) => control;
+    addTearDown(() => screenControlFor = usual);
+    final settings = AppSettings.memory();
+    final sim = await start(
+      tester,
+      size: const Size(1280, 1100),
+      settings: settings,
+    );
+    await go(tester, 'screen');
+    expect(find.text('USB screen'), findsWidgets);
+    expect(find.byKey(const ValueKey('screen-preview')), findsOneWidget);
+    String standing() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('screen-standing')),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    String detail() =>
+        tester.widget<Text>(find.byKey(const ValueKey('screen-detail'))).data!;
+    expect(standing(), 'Off');
+    expect(detail(), contains('Nothing is sent'));
+
+    await press(tester, 'screen-on');
+    expect(settings.screenOn, isTrue);
+    expect(control.starts, 1);
+    expect(standing(), 'Showing');
+    expect(detail(), contains('COM7'));
+
+    await press(tester, 'screen-flip');
+    expect(settings.screenFlipped, isTrue);
+
+    await press(tester, 'screen-on');
+    expect(settings.screenOn, isFalse);
+    expect(control.stops, 1);
+    expect(standing(), 'Off');
+    // Nothing on this page reaches the NUC's own hardware.
+    expect(sim.log, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets(
+    'usb screen: switched on but not running, Ember starts it again',
+    (tester) async {
+      final control = PretendScreenControl();
+      final usual = screenControlFor;
+      screenControlFor = (_) => control;
+      addTearDown(() => screenControlFor = usual);
+      // As after an update of Ember, which closes the screen's program.
+      final settings = AppSettings.memory(screenOn: true);
+      await start(tester, settings: settings);
+      expect(control.starts, 1);
+      await go(tester, 'screen');
+      expect(control.starts, 1);
+      expect(settings.screenOn, isTrue);
+      await finish(tester);
+    },
+  );
+
+  testWidgets('usb screen: switched off, opening Ember starts nothing', (
+    tester,
+  ) async {
+    final control = PretendScreenControl();
+    final usual = screenControlFor;
+    screenControlFor = (_) => control;
+    addTearDown(() => screenControlFor = usual);
+    await start(tester, settings: AppSettings.memory());
+    await go(tester, 'screen');
+    expect(control.starts, 0);
+    await finish(tester);
+  });
+
+  testWidgets('usb screen: a start that fails leaves it off and says why', (
+    tester,
+  ) async {
+    final usual = screenControlFor;
+    screenControlFor = (_) => _Broken();
+    addTearDown(() => screenControlFor = usual);
+    final settings = AppSettings.memory();
+    await start(tester, settings: settings);
+    await go(tester, 'screen');
+    await press(tester, 'screen-on');
+    expect(settings.screenOn, isFalse);
+    expect(find.text('The USB screen could not be started'), findsOneWidget);
+    await finish(tester);
+  });
+}
+
+class _Broken extends PretendScreenControl {
+  @override
+  Future<void> start() async => throw StateError('Windows said no');
 }

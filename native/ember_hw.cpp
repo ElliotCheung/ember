@@ -9,6 +9,11 @@
 //   3. ordinary Windows counters and the NVIDIA driver's own library, for
 //      the monitor.
 //
+// It also opens a small USB screen, and only a device that names itself as
+// one, so the monitor's numbers can be shown without a video signal: the
+// 3.5-inch screen through its serial port, the 5.2-inch one through the
+// WinUSB driver that is part of Windows.
+//
 // Every function returns 0 on success and a negative stage code otherwise;
 // the Windows error or HRESULT that caused it goes out through `detail`.
 // Text goes out as UTF-8 JSON into a caller-owned buffer.
@@ -31,10 +36,15 @@
 #include <setupapi.h>
 #include <shellapi.h>
 #include <wbemidl.h>
+#include <winusb.h>
+#include <wtsapi32.h>
 
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
+#include <cwctype>
+#include <initializer_list>
 #include <iterator>
 #include <mutex>
 #include <string>
@@ -66,6 +76,9 @@ enum Stage : int32_t {
   kDriverRefused = -13,
   kDriverIo = -14,
   kFailed = -15,
+  kPortOpen = -16,
+  kPortIo = -17,
+  kUsbOpen = -18,
 };
 
 // ---------------------------------------------------------------------------
@@ -513,13 +526,229 @@ std::wstring DriverPath() {
   return path;
 }
 
+// ---------------------------------------------------------------------------
+// USB screen: a serial port, and only one that belongs to a screen
+
+// {4D36E978-E325-11CE-BFC1-08002BE10318}: the device class of serial ports.
+DEFINE_GUID(kPortsClass, 0x4d36e978, 0xe325, 0x11ce, 0xbf, 0xc1, 0x08, 0x00,
+            0x2b, 0xe1, 0x03, 0x18);
+
+struct SerialPort {
+  std::wstring name, id, label;
+};
+
+std::vector<SerialPort> SerialPorts() {
+  std::vector<SerialPort> ports;
+  const HDEVINFO set =
+      ::SetupDiGetClassDevsW(&kPortsClass, nullptr, nullptr, DIGCF_PRESENT);
+  if (set == INVALID_HANDLE_VALUE) return ports;
+  SP_DEVINFO_DATA item{};
+  item.cbSize = sizeof(item);
+  for (DWORD index = 0; ::SetupDiEnumDeviceInfo(set, index, &item); index++) {
+    SerialPort port;
+    wchar_t buffer[512];
+    if (::SetupDiGetDeviceInstanceIdW(set, &item, buffer,
+                                      static_cast<DWORD>(std::size(buffer)),
+                                      nullptr)) {
+      port.id = buffer;
+    }
+    const HKEY key = ::SetupDiOpenDevRegKey(set, &item, DICS_FLAG_GLOBAL, 0,
+                                            DIREG_DEV, KEY_READ);
+    if (key != INVALID_HANDLE_VALUE) {
+      DWORD size = sizeof(buffer);
+      if (::RegGetValueW(key, nullptr, L"PortName", RRF_RT_REG_SZ, nullptr,
+                         buffer, &size) == ERROR_SUCCESS) {
+        port.name = buffer;
+      }
+      ::RegCloseKey(key);
+    }
+    if (::SetupDiGetDeviceRegistryPropertyW(
+            set, &item, SPDRP_FRIENDLYNAME, nullptr,
+            reinterpret_cast<BYTE*>(buffer), sizeof(buffer) - sizeof(wchar_t),
+            nullptr)) {
+      buffer[std::size(buffer) - 1] = L'\0';
+      port.label = buffer;
+    }
+    if (!port.name.empty()) ports.push_back(std::move(port));
+  }
+  ::SetupDiDestroyDeviceInfoList(set);
+  return ports;
+}
+
+std::wstring Upper(std::wstring text) {
+  for (wchar_t& c : text) c = static_cast<wchar_t>(std::towupper(c));
+  return text;
+}
+
+// Whether a device's instance id carries one of the two marks the 3.5-inch
+// USB screens are known by: the USB maker and product numbers, or the
+// serial number. The app checks the same; this is the check that cannot be
+// skipped, so that Ember never writes to any other serial device.
+bool IsScreenId(const std::wstring& id) {
+  const std::wstring upper = Upper(id);
+  if (upper.find(L"VID_1A86&PID_5722") != std::wstring::npos) return true;
+  const size_t slash = upper.rfind(L'\\');
+  const std::wstring serial =
+      slash == std::wstring::npos ? upper : upper.substr(slash + 1);
+  return serial == L"USB35INCHIPSV2" || serial == L"USB35INCHIPS";
+}
+
+// `COM` and one to three digits, nothing else.
+bool IsPortName(const std::wstring& name) {
+  if (name.size() < 4 || name.size() > 6) return false;
+  if (Upper(name.substr(0, 3)) != L"COM") return false;
+  for (size_t i = 3; i < name.size(); i++) {
+    if (name[i] < L'0' || name[i] > L'9') return false;
+  }
+  return true;
+}
+
+std::mutex g_ports_lock;
+std::vector<HANDLE> g_ports;
+
+HANDLE PortHandle(int32_t handle) {
+  std::lock_guard<std::mutex> guard(g_ports_lock);
+  if (handle < 1 || static_cast<size_t>(handle) > g_ports.size()) {
+    return INVALID_HANDLE_VALUE;
+  }
+  return g_ports[static_cast<size_t>(handle) - 1];
+}
+
+// ---------------------------------------------------------------------------
+// USB screen: the 5.2-inch one, a plain USB device that Windows runs with
+// its own WinUSB driver
+
+// {A5DCBF10-6530-11D2-901F-00C04FB951ED}: every USB device answers to it.
+DEFINE_GUID(kUsbDeviceInterface, 0xa5dcbf10, 0x6530, 0x11d2, 0x90, 0x1f, 0x00,
+            0xc0, 0x4f, 0xb9, 0x51, 0xed);
+
+struct UsbDevice {
+  std::wstring id, label, driver;
+  // The names Windows opens it by, the most likely to work first.
+  std::vector<std::wstring> paths;
+};
+
+// The 5.2-inch screen's USB maker and product numbers. This is the check
+// that cannot be skipped: Ember never opens any other USB device.
+bool IsLargeScreenId(const std::wstring& id) {
+  return Upper(id).find(L"VID_1CBE&PID_0050") != std::wstring::npos;
+}
+
+// The path of the device `id` under one interface class, or empty.
+std::wstring InterfacePath(const GUID& guid, const std::wstring& id) {
+  std::wstring path;
+  const HDEVINFO set = ::SetupDiGetClassDevsW(
+      &guid, id.c_str(), nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+  if (set == INVALID_HANDLE_VALUE) return path;
+  SP_DEVICE_INTERFACE_DATA item{};
+  item.cbSize = sizeof(item);
+  if (::SetupDiEnumDeviceInterfaces(set, nullptr, &guid, 0, &item)) {
+    DWORD size = 0;
+    ::SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &size, nullptr);
+    if (size >= sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
+      std::vector<BYTE> buffer(size);
+      auto* detail =
+          reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
+      detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+      if (::SetupDiGetDeviceInterfaceDetailW(set, &item, detail, size, nullptr,
+                                             nullptr)) {
+        path = detail->DevicePath;
+      }
+    }
+  }
+  ::SetupDiDestroyDeviceInfoList(set);
+  return path;
+}
+
+// The USB devices of the screen's maker that are plugged in.
+std::vector<UsbDevice> UsbScreens() {
+  std::vector<UsbDevice> devices;
+  const HDEVINFO set = ::SetupDiGetClassDevsW(
+      nullptr, L"USB", nullptr, DIGCF_PRESENT | DIGCF_ALLCLASSES);
+  if (set == INVALID_HANDLE_VALUE) return devices;
+  SP_DEVINFO_DATA item{};
+  item.cbSize = sizeof(item);
+  for (DWORD index = 0; ::SetupDiEnumDeviceInfo(set, index, &item); index++) {
+    UsbDevice device;
+    wchar_t buffer[1024];
+    if (!::SetupDiGetDeviceInstanceIdW(set, &item, buffer,
+                                       static_cast<DWORD>(std::size(buffer)),
+                                       nullptr)) {
+      continue;
+    }
+    device.id = buffer;
+    if (Upper(device.id).find(L"VID_1CBE&") == std::wstring::npos) continue;
+    const auto property = [&](DWORD which) {
+      std::wstring text;
+      if (::SetupDiGetDeviceRegistryPropertyW(
+              set, &item, which, nullptr, reinterpret_cast<BYTE*>(buffer),
+              sizeof(buffer) - sizeof(wchar_t), nullptr)) {
+        buffer[std::size(buffer) - 1] = L'\0';
+        text = buffer;
+      }
+      return text;
+    };
+    device.label = property(SPDRP_FRIENDLYNAME);
+    if (device.label.empty()) device.label = property(SPDRP_DEVICEDESC);
+    device.driver = property(SPDRP_SERVICE);
+    // The interface classes the device's own driver setup names: that is
+    // where a WinUSB device is opened. Either one name or a list of them.
+    const HKEY key = ::SetupDiOpenDevRegKey(set, &item, DICS_FLAG_GLOBAL, 0,
+                                            DIREG_DEV, KEY_READ);
+    if (key != INVALID_HANDLE_VALUE) {
+      for (const wchar_t* value :
+           {L"DeviceInterfaceGUIDs", L"DeviceInterfaceGUID"}) {
+        wchar_t names[1024]{};
+        DWORD size = sizeof(names) - 2 * sizeof(wchar_t);
+        if (::RegGetValueW(key, nullptr, value,
+                           RRF_RT_REG_SZ | RRF_RT_REG_MULTI_SZ, nullptr, names,
+                           &size) != ERROR_SUCCESS) {
+          continue;
+        }
+        for (const wchar_t* name = names; *name != L'\0';
+             name += std::wcslen(name) + 1) {
+          GUID guid{};
+          if (::CLSIDFromString(name, &guid) != NOERROR) continue;
+          std::wstring path = InterfacePath(guid, device.id);
+          if (!path.empty()) device.paths.push_back(std::move(path));
+        }
+      }
+      ::RegCloseKey(key);
+    }
+    std::wstring plain = InterfacePath(kUsbDeviceInterface, device.id);
+    if (!plain.empty()) device.paths.push_back(std::move(plain));
+    devices.push_back(std::move(device));
+  }
+  ::SetupDiDestroyDeviceInfoList(set);
+  return devices;
+}
+
+struct UsbLink {
+  HANDLE file = INVALID_HANDLE_VALUE;
+  WINUSB_INTERFACE_HANDLE usb = nullptr;
+  UCHAR in = 0, out = 0;
+};
+
+std::mutex g_usb_lock;
+std::vector<UsbLink> g_usb;
+
+bool UsbHandle(int32_t handle, UsbLink* link) {
+  std::lock_guard<std::mutex> guard(g_usb_lock);
+  if (handle < 1 || static_cast<size_t>(handle) > g_usb.size()) return false;
+  *link = g_usb[static_cast<size_t>(handle) - 1];
+  return link->usb != nullptr;
+}
+
+const wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const wchar_t kRunValue[] = L"Ember USB screen";
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
 // Exports
 
 /// The contract version. The app refuses a DLL that answers another number.
-EMBER_API int32_t ember_abi() { return 1; }
+EMBER_API int32_t ember_abi() { return 3; }
 
 /// 1 when this process runs as administrator.
 EMBER_API int32_t ember_is_elevated() {
@@ -969,4 +1198,427 @@ EMBER_API int32_t ember_sample(char* out, int32_t capacity) {
   json.push_back(']');
   json.push_back('}');
   return CopyOut(json, out, capacity);
+}
+
+// ---------------------------------------------------------------------------
+// USB screen
+
+/// The serial ports that are plugged in, as a JSON list of name (`COM5`),
+/// device id and Windows' label, with `screen` true for the ones that name
+/// themselves as a 3.5-inch USB screen.
+EMBER_API int32_t ember_serial_ports(char* out, int32_t capacity) {
+  std::string json = "[";
+  for (const SerialPort& port : SerialPorts()) {
+    if (json.back() != '[') json.push_back(',');
+    json.push_back('{');
+    JsonText(json, "name", Utf8(port.name.c_str()));
+    JsonText(json, "id", Utf8(port.id.c_str()));
+    JsonText(json, "label", Utf8(port.label.c_str()));
+    JsonInt(json, "screen", IsScreenId(port.id) ? 1 : 0);
+    json.push_back('}');
+  }
+  json.push_back(']');
+  return CopyOut(json, out, capacity);
+}
+
+/// Opens the port of a USB screen at 115200 baud, eight bits, no parity.
+/// Refuses any port whose device does not name itself as such a screen.
+/// `flow` asks for RTS/CTS flow control. The number to use in the calls
+/// below goes to `handle`.
+EMBER_API int32_t ember_serial_open(const char* port, int32_t flow,
+                                    int32_t* handle, uint32_t* detail) {
+  SetDetail(detail, 0);
+  if (port == nullptr || handle == nullptr) return kBadArgument;
+  *handle = 0;
+  const std::wstring name = Upper(Wide(port));
+  if (!IsPortName(name)) return kBadArgument;
+  bool screen = false;
+  for (const SerialPort& known : SerialPorts()) {
+    if (Upper(known.name) == name && IsScreenId(known.id)) screen = true;
+  }
+  if (!screen) return kBadArgument;
+
+  const std::wstring path = L"\\\\.\\" + name;
+  const HANDLE file =
+      ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                    OPEN_EXISTING, 0, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    SetDetail(detail, ::GetLastError());
+    return kPortOpen;
+  }
+  DCB state{};
+  state.DCBlength = sizeof(state);
+  COMMTIMEOUTS timeouts{};
+  timeouts.ReadTotalTimeoutConstant = 1000;
+  timeouts.WriteTotalTimeoutConstant = 3000;
+  bool ready = ::GetCommState(file, &state) != 0;
+  if (ready) {
+    state.BaudRate = CBR_115200;
+    state.ByteSize = 8;
+    state.Parity = NOPARITY;
+    state.StopBits = ONESTOPBIT;
+    state.fBinary = TRUE;
+    state.fParity = FALSE;
+    state.fOutxCtsFlow = flow != 0 ? TRUE : FALSE;
+    state.fRtsControl =
+        flow != 0 ? RTS_CONTROL_HANDSHAKE : RTS_CONTROL_ENABLE;
+    state.fDtrControl = DTR_CONTROL_ENABLE;
+    state.fOutxDsrFlow = FALSE;
+    state.fDsrSensitivity = FALSE;
+    state.fOutX = FALSE;
+    state.fInX = FALSE;
+    state.fNull = FALSE;
+    state.fAbortOnError = FALSE;
+    ready = ::SetCommState(file, &state) != 0 &&
+            ::SetCommTimeouts(file, &timeouts) != 0;
+  }
+  if (!ready) {
+    SetDetail(detail, ::GetLastError());
+    ::CloseHandle(file);
+    return kPortOpen;
+  }
+  ::PurgeComm(file, PURGE_RXCLEAR | PURGE_TXCLEAR);
+
+  std::lock_guard<std::mutex> guard(g_ports_lock);
+  for (size_t i = 0; i < g_ports.size(); i++) {
+    if (g_ports[i] == INVALID_HANDLE_VALUE) {
+      g_ports[i] = file;
+      *handle = static_cast<int32_t>(i) + 1;
+      return kOk;
+    }
+  }
+  g_ports.push_back(file);
+  *handle = static_cast<int32_t>(g_ports.size());
+  return kOk;
+}
+
+/// Writes all of `bytes`, or fails: a screen that stops taking data within
+/// three seconds counts as gone.
+EMBER_API int32_t ember_serial_write(int32_t handle, const uint8_t* bytes,
+                                     int32_t length, uint32_t* detail) {
+  SetDetail(detail, 0);
+  const HANDLE file = PortHandle(handle);
+  if (file == INVALID_HANDLE_VALUE || bytes == nullptr || length < 0) {
+    return kBadArgument;
+  }
+  int32_t done = 0;
+  while (done < length) {
+    DWORD written = 0;
+    if (!::WriteFile(file, bytes + done, static_cast<DWORD>(length - done),
+                     &written, nullptr)) {
+      SetDetail(detail, ::GetLastError());
+      return kPortIo;
+    }
+    if (written == 0) {
+      SetDetail(detail, ERROR_TIMEOUT);
+      return kPortIo;
+    }
+    done += static_cast<int32_t>(written);
+  }
+  return kOk;
+}
+
+/// Reads up to `capacity` bytes, waiting at most `timeout_ms` for them.
+/// Fewer bytes, or none, is not a failure: `out_length` says how many came.
+EMBER_API int32_t ember_serial_read(int32_t handle, uint8_t* out,
+                                    int32_t capacity, int32_t timeout_ms,
+                                    int32_t* out_length, uint32_t* detail) {
+  SetDetail(detail, 0);
+  if (out_length != nullptr) *out_length = 0;
+  const HANDLE file = PortHandle(handle);
+  if (file == INVALID_HANDLE_VALUE || out == nullptr || capacity <= 0 ||
+      out_length == nullptr || timeout_ms < 0 || timeout_ms > 10000) {
+    return kBadArgument;
+  }
+  COMMTIMEOUTS timeouts{};
+  if (timeout_ms == 0) {
+    // Whatever has already arrived, without waiting.
+    timeouts.ReadIntervalTimeout = MAXDWORD;
+  } else {
+    timeouts.ReadTotalTimeoutConstant = static_cast<DWORD>(timeout_ms);
+  }
+  timeouts.WriteTotalTimeoutConstant = 3000;
+  DWORD got = 0;
+  if (!::SetCommTimeouts(file, &timeouts) ||
+      !::ReadFile(file, out, static_cast<DWORD>(capacity), &got, nullptr)) {
+    SetDetail(detail, ::GetLastError());
+    return kPortIo;
+  }
+  *out_length = static_cast<int32_t>(got);
+  return kOk;
+}
+
+/// Drops whatever the screen has sent that nobody read.
+EMBER_API int32_t ember_serial_clear(int32_t handle) {
+  const HANDLE file = PortHandle(handle);
+  if (file == INVALID_HANDLE_VALUE) return kBadArgument;
+  return ::PurgeComm(file, PURGE_RXCLEAR) ? kOk : kPortIo;
+}
+
+EMBER_API int32_t ember_serial_close(int32_t handle) {
+  HANDLE file = INVALID_HANDLE_VALUE;
+  {
+    std::lock_guard<std::mutex> guard(g_ports_lock);
+    if (handle < 1 || static_cast<size_t>(handle) > g_ports.size()) {
+      return kBadArgument;
+    }
+    file = g_ports[static_cast<size_t>(handle) - 1];
+    g_ports[static_cast<size_t>(handle) - 1] = INVALID_HANDLE_VALUE;
+  }
+  if (file == INVALID_HANDLE_VALUE) return kBadArgument;
+  ::CloseHandle(file);
+  return kOk;
+}
+
+/// The plain USB devices of the 5.2-inch screen's maker that are plugged
+/// in, as a JSON list of device id, Windows' label, the driver Windows runs
+/// it with, a path, and `screen` true for the 5.2-inch screen itself.
+EMBER_API int32_t ember_usb_screens(char* out, int32_t capacity) {
+  std::string json = "[";
+  for (const UsbDevice& device : UsbScreens()) {
+    if (json.back() != '[') json.push_back(',');
+    json.push_back('{');
+    JsonText(json, "id", Utf8(device.id.c_str()));
+    JsonText(json, "label", Utf8(device.label.c_str()));
+    JsonText(json, "driver", Utf8(device.driver.c_str()));
+    JsonText(json, "path",
+             Utf8(device.paths.empty() ? device.id.c_str()
+                                       : device.paths.front().c_str()));
+    JsonInt(json, "screen", IsLargeScreenId(device.id) ? 1 : 0);
+    json.push_back('}');
+  }
+  json.push_back(']');
+  return CopyOut(json, out, capacity);
+}
+
+/// Opens the 5.2-inch USB screen whose device id is `id`, through the
+/// WinUSB driver that is part of Windows. Refuses any other device. The
+/// number to use in the calls below goes to `handle`.
+EMBER_API int32_t ember_usb_open(const char* id, int32_t* handle,
+                                 uint32_t* detail) {
+  SetDetail(detail, 0);
+  if (id == nullptr || handle == nullptr) return kBadArgument;
+  *handle = 0;
+  const std::wstring wanted = Upper(Wide(id));
+  if (!IsLargeScreenId(wanted)) return kBadArgument;
+  std::vector<std::wstring> paths;
+  for (const UsbDevice& device : UsbScreens()) {
+    if (Upper(device.id) == wanted) paths = device.paths;
+  }
+  if (paths.empty()) {
+    SetDetail(detail, ERROR_FILE_NOT_FOUND);
+    return kUsbOpen;
+  }
+  UsbLink link;
+  DWORD error = ERROR_FILE_NOT_FOUND;
+  for (const std::wstring& path : paths) {
+    const HANDLE file = ::CreateFileW(
+        path.c_str(), GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+      error = ::GetLastError();
+      continue;
+    }
+    WINUSB_INTERFACE_HANDLE usb = nullptr;
+    if (!::WinUsb_Initialize(file, &usb)) {
+      error = ::GetLastError();
+      ::CloseHandle(file);
+      continue;
+    }
+    // One pipe towards the screen and one back.
+    USB_INTERFACE_DESCRIPTOR shape{};
+    UCHAR in = 0, out = 0;
+    if (::WinUsb_QueryInterfaceSettings(usb, 0, &shape)) {
+      for (UCHAR index = 0; index < shape.bNumEndpoints; index++) {
+        WINUSB_PIPE_INFORMATION pipe{};
+        if (!::WinUsb_QueryPipe(usb, 0, index, &pipe)) continue;
+        if (pipe.PipeType != UsbdPipeTypeBulk &&
+            pipe.PipeType != UsbdPipeTypeInterrupt) {
+          continue;
+        }
+        if ((pipe.PipeId & 0x80) != 0) {
+          if (in == 0) in = pipe.PipeId;
+        } else if (out == 0) {
+          out = pipe.PipeId;
+        }
+      }
+    }
+    if (in == 0 || out == 0) {
+      error = ERROR_NOT_SUPPORTED;
+      ::WinUsb_Free(usb);
+      ::CloseHandle(file);
+      continue;
+    }
+    link.file = file;
+    link.usb = usb;
+    link.in = in;
+    link.out = out;
+    break;
+  }
+  if (link.usb == nullptr) {
+    SetDetail(detail, error);
+    return kUsbOpen;
+  }
+  // A screen that stops taking data within five seconds counts as gone.
+  ULONG patience = 5000;
+  ::WinUsb_SetPipePolicy(link.usb, link.out, PIPE_TRANSFER_TIMEOUT,
+                         sizeof(patience), &patience);
+
+  std::lock_guard<std::mutex> guard(g_usb_lock);
+  for (size_t i = 0; i < g_usb.size(); i++) {
+    if (g_usb[i].usb == nullptr) {
+      g_usb[i] = link;
+      *handle = static_cast<int32_t>(i) + 1;
+      return kOk;
+    }
+  }
+  g_usb.push_back(link);
+  *handle = static_cast<int32_t>(g_usb.size());
+  return kOk;
+}
+
+/// Sends all of `bytes` to the screen as one transfer, or fails.
+EMBER_API int32_t ember_usb_write(int32_t handle, const uint8_t* bytes,
+                                  int32_t length, uint32_t* detail) {
+  SetDetail(detail, 0);
+  UsbLink link;
+  if (!UsbHandle(handle, &link) || bytes == nullptr || length <= 0) {
+    return kBadArgument;
+  }
+  ULONG written = 0;
+  if (!::WinUsb_WritePipe(link.usb, link.out,
+                          const_cast<PUCHAR>(bytes),
+                          static_cast<ULONG>(length), &written, nullptr)) {
+    SetDetail(detail, ::GetLastError());
+    return kPortIo;
+  }
+  if (written != static_cast<ULONG>(length)) {
+    SetDetail(detail, ERROR_TIMEOUT);
+    return kPortIo;
+  }
+  return kOk;
+}
+
+/// Reads one answer of up to `capacity` bytes, waiting at most
+/// `timeout_ms` for it. No answer in that time is not a failure:
+/// `out_length` is then zero.
+EMBER_API int32_t ember_usb_read(int32_t handle, uint8_t* out,
+                                 int32_t capacity, int32_t timeout_ms,
+                                 int32_t* out_length, uint32_t* detail) {
+  SetDetail(detail, 0);
+  if (out_length != nullptr) *out_length = 0;
+  UsbLink link;
+  if (!UsbHandle(handle, &link) || out == nullptr || capacity <= 0 ||
+      out_length == nullptr || timeout_ms < 1 || timeout_ms > 10000) {
+    return kBadArgument;
+  }
+  ULONG patience = static_cast<ULONG>(timeout_ms);
+  ::WinUsb_SetPipePolicy(link.usb, link.in, PIPE_TRANSFER_TIMEOUT,
+                         sizeof(patience), &patience);
+  ULONG got = 0;
+  if (!::WinUsb_ReadPipe(link.usb, link.in, out, static_cast<ULONG>(capacity),
+                         &got, nullptr)) {
+    const DWORD error = ::GetLastError();
+    if (error == ERROR_SEM_TIMEOUT || error == ERROR_TIMEOUT) return kOk;
+    SetDetail(detail, error);
+    return kPortIo;
+  }
+  *out_length = static_cast<int32_t>(got);
+  return kOk;
+}
+
+/// Drops whatever the screen has sent that nobody read.
+EMBER_API int32_t ember_usb_clear(int32_t handle) {
+  UsbLink link;
+  if (!UsbHandle(handle, &link)) return kBadArgument;
+  return ::WinUsb_FlushPipe(link.usb, link.in) ? kOk : kPortIo;
+}
+
+EMBER_API int32_t ember_usb_close(int32_t handle) {
+  UsbLink link;
+  {
+    std::lock_guard<std::mutex> guard(g_usb_lock);
+    if (handle < 1 || static_cast<size_t>(handle) > g_usb.size()) {
+      return kBadArgument;
+    }
+    link = g_usb[static_cast<size_t>(handle) - 1];
+    g_usb[static_cast<size_t>(handle) - 1] = UsbLink{};
+  }
+  if (link.usb == nullptr) return kBadArgument;
+  ::WinUsb_Free(link.usb);
+  ::CloseHandle(link.file);
+  return kOk;
+}
+
+/// How the person is signed in to this session: `state` is Windows' own
+/// number (0 active, 4 disconnected), `protocol` 0 at the computer itself
+/// and 2 over Remote Desktop, `client` the name of the computer they are
+/// connecting from.
+EMBER_API int32_t ember_session(char* out, int32_t capacity) {
+  std::string json = "{";
+  wchar_t* buffer = nullptr;
+  DWORD bytes = 0;
+  if (::WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,
+                                    WTS_CURRENT_SESSION, WTSConnectState,
+                                    &buffer, &bytes)) {
+    if (bytes >= sizeof(int)) {
+      JsonInt(json, "state", *reinterpret_cast<const int*>(buffer));
+    }
+    ::WTSFreeMemory(buffer);
+  }
+  buffer = nullptr;
+  if (::WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,
+                                    WTS_CURRENT_SESSION, WTSClientProtocolType,
+                                    &buffer, &bytes)) {
+    if (bytes >= sizeof(USHORT)) {
+      JsonInt(json, "protocol", *reinterpret_cast<const USHORT*>(buffer));
+    }
+    ::WTSFreeMemory(buffer);
+  }
+  buffer = nullptr;
+  if (::WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,
+                                    WTS_CURRENT_SESSION, WTSClientName,
+                                    &buffer, &bytes)) {
+    JsonText(json, "client", Utf8(buffer));
+    ::WTSFreeMemory(buffer);
+  }
+  json.push_back('}');
+  return CopyOut(json, out, capacity);
+}
+
+/// Whether the USB screen starts when this person signs in: 0 asks, 1
+/// turns it on, 2 turns it off. It is one value under this person's own
+/// `Run` key, pointing at this program with `--screen`. Returns 1 when it
+/// is on afterwards, 0 when it is off.
+EMBER_API int32_t ember_screen_startup(int32_t action, uint32_t* detail) {
+  SetDetail(detail, 0);
+  if (action < 0 || action > 2) return kBadArgument;
+  if (action == 1) {
+    wchar_t exe[MAX_PATH];
+    const DWORD length = ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) {
+      SetDetail(detail, ::GetLastError());
+      return kFailed;
+    }
+    const std::wstring command = L"\"" + std::wstring(exe) + L"\" --screen";
+    const LSTATUS status = ::RegSetKeyValueW(
+        HKEY_CURRENT_USER, kRunKey, kRunValue, REG_SZ, command.c_str(),
+        static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+    if (status != ERROR_SUCCESS) {
+      SetDetail(detail, static_cast<uint32_t>(status));
+      return kFailed;
+    }
+  } else if (action == 2) {
+    const LSTATUS status =
+        ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue);
+    if (status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND) {
+      SetDetail(detail, static_cast<uint32_t>(status));
+      return kFailed;
+    }
+  }
+  return ::RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ,
+                        nullptr, nullptr, nullptr) == ERROR_SUCCESS
+             ? 1
+             : 0;
 }

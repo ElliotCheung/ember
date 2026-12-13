@@ -11,16 +11,18 @@ import 'pages/cooling_page.dart';
 import 'pages/lights_page.dart';
 import 'pages/monitor_page.dart';
 import 'pages/report_page.dart';
+import 'pages/screen_page.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/kit.dart';
 
-enum ShellPage { cooling, lights, monitor, report }
+enum ShellPage { cooling, lights, monitor, screen, report }
 
 String _pageName(ShellPage page) => switch (page) {
   ShellPage.cooling => 'Cooling',
   ShellPage.lights => 'Lights',
   ShellPage.monitor => 'Monitor',
+  ShellPage.screen => 'USB screen',
   ShellPage.report => 'Hardware report',
 };
 
@@ -28,6 +30,7 @@ IconData _pageIcon(ShellPage page) => switch (page) {
   ShellPage.cooling => AppIcons.cooling,
   ShellPage.lights => AppIcons.lights,
   ShellPage.monitor => AppIcons.monitor,
+  ShellPage.screen => AppIcons.screen,
   ShellPage.report => AppIcons.report,
 };
 
@@ -65,7 +68,7 @@ class _AppShellState extends State<AppShell> {
 
   /// Live numbers are only polled while a page that shows them is open.
   void _watch() =>
-      _hub.watching = _page == ShellPage.cooling || _page == ShellPage.monitor;
+      _hub.watching = _page != ShellPage.lights && _page != ShellPage.report;
 
   void _go(ShellPage page) {
     setState(() {
@@ -167,6 +170,7 @@ class _AppShellState extends State<AppShell> {
             ShellPage.cooling => 'fan fans power processor quiet cool watts',
             ShellPage.lights => 'led light colour color skull brightness',
             ShellPage.monitor => 'temperature load memory drives graphics',
+            ShellPage.screen => 'display remote headless serial mini monitor',
             ShellPage.report => 'firmware driver diagnose copy',
           },
           onRun: () => _go(page),
@@ -250,6 +254,10 @@ class _AppShellState extends State<AppShell> {
                             ShellPage.cooling => CoolingPage(hub: _hub),
                             ShellPage.lights => LightsPage(hub: _hub),
                             ShellPage.monitor => MonitorPage(hub: _hub),
+                            ShellPage.screen => ScreenPage(
+                              hub: _hub,
+                              settings: widget.settings,
+                            ),
                             ShellPage.report => ReportPage(hub: _hub),
                           },
                         ),

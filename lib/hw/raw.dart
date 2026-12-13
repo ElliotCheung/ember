@@ -57,6 +57,11 @@ abstract class RawHw {
 
   /// Load, memory, drives and graphics card, from Windows itself.
   Map<String, dynamic> sample();
+
+  /// How the person is signed in: `state` (0 active, 4 disconnected),
+  /// `protocol` (0 at the computer, 2 over Remote Desktop) and `client`,
+  /// the name of the computer they connect from.
+  Map<String, dynamic> session();
 }
 
 /// Runs hardware calls off the UI thread.

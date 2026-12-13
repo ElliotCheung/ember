@@ -2,8 +2,10 @@
 
 A small Windows app that takes over the jobs of the retired Intel NUC
 Software Studio on a NUC: the case lights, the fan mode and a fixed fan
-level, the processor power mode, a monitor and a small desktop widget. It is
-an independent project, not an Intel or ASUS product.
+level, the processor power mode, a monitor and a small desktop widget. It
+can also keep a small USB screen showing the computer's numbers, for a
+computer that is used from somewhere else. It is an independent project, not
+an Intel or ASUS product.
 
 Ember is built for the NUC 11 Enthusiast (Phantom Canyon, NUC11PHK) and
 reads what any NUC with the same firmware interface offers.
@@ -13,7 +15,9 @@ reads what any NUC with the same firmware interface offers.
 Version 0.1.0 was reported working on a NUC 11 Enthusiast, without a
 part-by-part check. Version 0.2.0 adds four things, and **none of them has
 run on a real NUC yet**: the picture of the case, the desktop widget, the fan
-level and the redrawn Cooling page.
+level and the redrawn Cooling page. Version 0.3.0 adds the USB screen, and
+**that has not been tried on a real screen at all**: there was none to try
+it on. See [USB screen](#usb-screen).
 
 Everything is built and tested against a pretend NUC that follows Intel's
 published light interface, the behaviour of Intel's own service and, for the
@@ -30,6 +34,8 @@ compiled and started on a plain Windows machine by the workflow in
 | Processor power mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
 | Monitor | Windows counters and the NVIDIA driver | Reported working (0.1.0) |
 | Desktop widget | The same readings as the monitor | No. Its window was only compiled and started on a plain Windows machine |
+| USB screen, 3.5-inch | The wire format as the open-source project turing-smart-screen-python describes it | **No, and not on a real screen either** |
+| USB screen, 5.2-inch | The same project's description, and Windows' own WinUSB | **No, and not on a real screen either** |
 | Hardware report | Reads all of the above | Not seen |
 | Installer | Inno Setup | No. Installed, started and uninstalled on a plain Windows machine at every build |
 
@@ -56,6 +62,9 @@ compiled and started on a plain Windows machine by the workflow in
 - **Desktop widget.** A small window that stays on top of the others and
   shows processor load, temperature, memory, the graphics card and the fan.
   It only reads. See [Desktop widget](#desktop-widget).
+- **USB screen.** Keeps a small screen on a USB cable showing the computer
+  at a glance, with no video signal and no program from the screen's maker.
+  It only reads. See [USB screen](#usb-screen).
 - **Hardware report.** A read-only text of everything the firmware and
   drivers answer, to copy when something does not match.
 
@@ -66,7 +75,8 @@ flags (CVE-2020-14979). Ember has no kernel driver of its own.
 Fan and power changes last until the next restart; then the computer starts
 from its BIOS settings again. Ember does not start with Windows and does not
 apply anything by itself. The one thing it does unasked is to let go of a
-held fan level when the computer runs hot.
+held fan level when the computer runs hot. The one part that starts at
+sign-in is the USB screen's, and only after it has been switched on.
 
 ## Fan level
 
@@ -117,6 +127,63 @@ To have it at sign-in, tick that box in the installer, or put a shortcut to
 do that by itself. Started at sign-in it runs plainly, without administrator
 rights.
 
+## USB screen
+
+For a computer that sits without a monitor and is used through Remote
+Desktop or the like: a small screen on a USB cable that shows the host name
+and the time, processor load with its last two minutes, temperature, memory,
+the graphics card, the fans, whether someone is connected through Remote
+Desktop, the network addresses and the uptime. It takes no video signal, so
+Windows does not see it as a monitor and nothing changes for the remote
+session.
+
+Ember draws for two screens, and talks to both itself. **No program from the
+screen's maker is needed, and none should be running**, because only one
+program can hold the screen at a time.
+
+| Screen | How Windows sees it | Picture |
+|---|---|---|
+| 3.5-inch "Turing Smart Screen" (the first version, often sold as a "3.5 inch IPS USB-C secondary screen" for a PC case) | A serial port whose device names itself `USB35INCHIPS` or `USB35INCHIPSV2`, or has the USB id `1A86:5722` | 480 by 320, sent in the pieces that changed |
+| 5.2-inch Turing Smart Screen | A plain USB device with the id `1CBE:0050` | 1280 by 720, sent whole |
+
+Other screens that look alike use other wire formats and are not drawn for:
+the 3.5-inch "revision B" and "flagship" screens of another maker, the
+5-inch and 7-inch ones on a serial port, and the other sizes of the 5.2-inch
+one's family, which carry other USB ids. Shops mix these up, so the names
+above are the thing to check.
+
+Switch it on under **USB screen** in Ember. That starts a second, unseen
+copy of Ember (`ember.exe --screen`) and adds one value named
+`Ember USB screen` under this person's `Run` key in the registry, so that it
+starts again at sign-in. The page shows how it stands, a preview of the
+picture, the brightness and a switch to turn the picture upside down.
+Switching it off darkens the screen, ends that copy and takes the value
+away. There is no Windows service: the screen is kept up to date for as long
+as someone is signed in, at the computer or remotely, and not before
+sign-in.
+
+What Ember sends to a USB device, and to which, is limited in
+`native/ember_hw.cpp`: it opens only a device that names itself as one of
+the two screens above, and nothing is sent to any device while the switch is
+off. Started at sign-in the screen's copy runs plainly, without
+administrator rights, so the fan speed is shown only when it was started
+from Ember's window as administrator.
+
+What has and has not been checked:
+
+- Both wire formats were written from the description in the open-source
+  project [turing-smart-screen-python](https://github.com/mathoudebine/turing-smart-screen-python),
+  without its code, and are tested against pretend screens that follow the
+  same description. **No real screen has been connected to Ember yet.**
+- The 3.5-inch screen should need no driver beyond the serial one in
+  Windows 10 and later. The 5.2-inch one is reached through WinUSB, which
+  is part of Windows; whether Windows uses it for this screen without being
+  told to has not been seen. If it does not, the USB screen page says which
+  driver Windows runs the screen with.
+- The unseen copy draws its picture with no window on any monitor. Every
+  build does that on the build machine, for both sizes, and keeps the two
+  pictures; it has not been done inside a Remote Desktop session.
+
 ## How it reaches the hardware
 
 - The NUC firmware's own WMI class, `CISD_WMI` in `root\WMI`, for the lights
@@ -127,7 +194,10 @@ rights.
   sends the handful of requests listed in `native/ember_hw.cpp`, each with
   an exact size; anything else is refused before it reaches the driver.
 
-Windows only lets an administrator use either, so Ember offers to restart
+- For the USB screen, the serial port Windows gives the 3.5-inch screen, or
+  WinUSB for the 5.2-inch one.
+
+Windows only lets an administrator use the first two, so Ember offers to restart
 itself as administrator. Without that it still shows the Windows parts of
 the monitor.
 
@@ -175,7 +245,10 @@ desktop widget at sign-in.
 What it does not do: it installs no driver and no service, leaves NUC
 Software Studio as it is, and changes no light, fan or power setting.
 Installing a newer version over an older one replaces it; Ember and its
-widget have to be closed first, and setup asks for that. Preferences live in
+widget have to be closed first, and setup asks for that. The unseen copy
+that draws the USB screen is closed by setup itself, and starts again when
+Ember is next opened. Uninstalling closes it too and takes away its start at
+sign-in. Preferences live in
 `%LOCALAPPDATA%\Ember` and stay when Ember is uninstalled. A copy of Ember
 that was unzipped somewhere is not touched, and can simply be deleted.
 
@@ -228,7 +301,7 @@ To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinf
 installed:
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 installer\ember.iss   # dist\setup
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.0 installer\ember.iss   # dist\setup
 ```
 
 To try the built helper on the computer you are at (read only):
@@ -244,9 +317,10 @@ $env:EMBER_HW_DLL = 'build\windows\x64\runner\Release\ember_hw.dll'
 |---|---|
 | `native/ember_hw.cpp` | The only code that touches Windows hardware interfaces: WMI calls, the driver requests on the list, Windows sensors |
 | `lib/hw/` | The protocol, in Dart: `leds.dart`, `cooling.dart`, `monitor.dart`, `report.dart`; `sim.dart` is the pretend NUC |
+| `lib/screen/` | The USB screen: `turing.dart` and `turing_usb.dart` are the two wire formats, `des.dart` and `png.dart` what the large one needs, `runner.dart` and `program.dart` the unseen copy that draws, `sim_screen.dart` the pretend screens |
 | `lib/hub.dart` | The app's picture of the computer; every write is read back; the heat guard for a held fan level |
-| `lib/ui/` | Screens; `theme.dart` and `widgets/kit.dart` are shared with folio and imprint; `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget |
-| `windows/runner/` | The window: the usual one, or the small borderless one for `--widget` |
-| `test/` | `hw_test.dart` and `app_test.dart` run anywhere against the pretend NUC; `native_test.dart` runs on Windows against the built helper |
+| `lib/ui/` | Screens; `theme.dart` and `widgets/kit.dart` are shared with folio and imprint; `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `screen_panel.dart` is the picture for the USB screen |
+| `windows/runner/` | The window: the usual one, the small borderless one for `--widget`, or one that is never shown for `--screen` |
+| `test/` | `hw_test.dart`, `app_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
 | `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
 | `tool/draw_icon.dart` | Draws the icon |

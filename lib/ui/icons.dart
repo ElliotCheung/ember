@@ -109,5 +109,8 @@ abstract final class AppIcons {
   /// picture-in-picture
   static const widget = IconData(0xe64c, fontFamily: _font);
 
+  /// monitor
+  static const screen = IconData(0xe32e, fontFamily: _font);
+
   static const _font = 'Phosphor';
 }

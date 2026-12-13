@@ -10,6 +10,7 @@ What it leaves alone
   - It installs no driver and no service. Ember uses the Intel NUC Performance Driver that is already on a NUC which had NUC Software Studio, so keep that driver.
   - It does not remove or change NUC Software Studio.
   - It changes no light, fan or power setting. Ember itself changes those only when you ask it to.
-  - Nothing starts with Windows unless you tick that box on the next page.
+  - Nothing starts with Windows unless you tick that box on the next page, or later switch on the USB screen in Ember.
+  - It installs nothing for a USB screen either. Ember talks to the screen itself, and needs no program from the screen's maker.
 
 Your Ember preferences are kept in your own profile and stay there when Ember is uninstalled.

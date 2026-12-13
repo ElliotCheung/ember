@@ -21,12 +21,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-  // Held for as long as Ember or its widget runs. The installer looks for it
-  // by this name (installer/ember.iss) and asks for Ember to be closed
-  // before it replaces or removes the files. Windows lets go of it when the
-  // process ends.
-  ::CreateMutexW(nullptr, FALSE, L"EmberRunning-02463F36-DE8E-4766-969A-02174C173D6B");
-
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -37,6 +31,30 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
                 "--widget") != command_line_arguments.end();
   const wchar_t kWidgetTitle[] = L"Ember widget";
+
+  // `ember.exe --screen` keeps the small USB screen up to date. It has a
+  // window only so that it can be found and asked to close; the window is
+  // never shown.
+  const bool screen =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--screen") != command_line_arguments.end();
+  const wchar_t kScreenTitle[] = L"Ember screen";
+  if (screen &&
+      ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kScreenTitle) != nullptr) {
+    // One is enough, and it is already running.
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
+  // Held for as long as Ember or its widget runs. The installer looks for it
+  // by this name (installer/ember.iss) and asks for Ember to be closed
+  // before it replaces or removes the files. Windows lets go of it when the
+  // process ends. The screen part does not hold it: nobody can see it to
+  // close it, so the installer closes it itself.
+  if (!screen) {
+    ::CreateMutexW(nullptr, FALSE,
+                   L"EmberRunning-02463F36-DE8E-4766-969A-02174C173D6B");
+  }
   if (widget) {
     // One widget is enough: if it is already on the desktop, bring it to the
     // front and leave.
@@ -51,8 +69,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project, widget);
-  if (widget) {
+  FlutterWindow window(project, widget, screen);
+  if (screen) {
+    if (!window.Create(kScreenTitle, Win32Window::Point(0, 0),
+                       Win32Window::Size(480, 320))) {
+      return EXIT_FAILURE;
+    }
+  } else if (widget) {
     if (!window.CreateWidget(kWidgetTitle, Win32Window::Size(300, 176))) {
       return EXIT_FAILURE;
     }

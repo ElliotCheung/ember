@@ -66,6 +66,50 @@ jobs:
             Stop-Process -Id $started.Id
             Write-Output "ember.exe ($mode) stayed open."
           }
+      - name: Draw for a pretend USB screen, with no window shown
+        run: |
+          # `--screen` has no window to look at, so the build machine asks it
+          # for what a pretend screen ended up showing: the 3.5-inch one, then
+          # the 5.2-inch one. No USB device is touched.
+          Add-Type -AssemblyName System.Drawing
+          $exe = (Resolve-Path build/windows/x64/runner/Release/ember.exe).Path
+          New-Item -ItemType Directory -Force dist/screen | Out-Null
+          $screens = @(
+            @{ name = '3.5-inch'; arguments = @('--screen', '--demo'); width = 480; height = 320 },
+            @{ name = '5.2-inch'; arguments = @('--screen', '--demo', '--large'); width = 1280; height = 720 }
+          )
+          foreach ($screen in $screens) {
+            $png = Join-Path (Resolve-Path dist/screen).Path "ember-screen-$($screen.name).png"
+            $run = Start-Process $exe -ArgumentList ($screen.arguments + "--dump=$png") -PassThru
+            $null = $run.Handle
+            if (-not $run.WaitForExit(120000)) {
+              Stop-Process -Id $run.Id
+              throw "ember.exe --screen ($($screen.name)) did not finish drawing in two minutes."
+            }
+            if ($run.ExitCode -ne 0) { throw "ember.exe --screen ($($screen.name)) ended with code $($run.ExitCode)." }
+            if (-not (Test-Path -LiteralPath $png)) { throw "No picture was written for the $($screen.name) screen." }
+            $image = [System.Drawing.Bitmap]::new($png)
+            try {
+              if ($image.Width -ne $screen.width -or $image.Height -ne $screen.height) {
+                throw "The $($screen.name) picture is $($image.Width) by $($image.Height)."
+              }
+              $colours = [System.Collections.Generic.HashSet[int]]::new()
+              for ($y = 0; $y -lt $image.Height; $y += 4) {
+                for ($x = 0; $x -lt $image.Width; $x += 4) { $null = $colours.Add($image.GetPixel($x, $y).ToArgb()) }
+              }
+              if ($colours.Count -lt 12) { throw "The $($screen.name) picture is nearly blank: $($colours.Count) colours." }
+              Write-Output "$($screen.name): $($image.Width) by $($image.Height), $($colours.Count) colours, $((Get-Item $png).Length) bytes."
+            } finally {
+              $image.Dispose()
+            }
+          }
+          if (Get-Process ember -ErrorAction SilentlyContinue) { throw 'An ember.exe was left running.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ember-screen-pictures
+          path: dist/screen/*.png
+          if-no-files-found: error
+          retention-days: 30
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -141,17 +185,45 @@ jobs:
             Write-Output "The installed ember.exe ($arguments) stayed open."
           }
 
+          # The part that draws the USB screen has no window anyone can close,
+          # so setup closes it itself before it replaces the files. Here it
+          # draws for a pretend screen.
+          function StartScreen {
+            $screen = Start-Process (Join-Path $app 'ember.exe') -ArgumentList '--screen', '--demo' -PassThru
+            $null = $screen.Handle
+            Start-Sleep -Seconds 10
+            if ($screen.HasExited) { throw "The installed ember.exe --screen closed by itself with code $($screen.ExitCode)." }
+            $screen
+          }
+          function ScreenClosed($screen, $by) {
+            if (-not $screen.WaitForExit(5000)) {
+              Stop-Process -Id $screen.Id
+              throw "$by left the USB screen's program running."
+            }
+            if ($screen.ExitCode -ne 0) { throw "$by had to end the USB screen's program by force (code $($screen.ExitCode))." }
+            Write-Output "$by asked the USB screen's program to close, and it did."
+          }
+          $screen = StartScreen
+
           # Installing over it with both boxes ticked adds the two shortcuts.
           $run = Start-Process $env:EMBER_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon,widgetstartup', "/LOG=`"$log`"" -Wait -PassThru
           if ($run.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Setup over an installed copy ended with code $($run.ExitCode)." }
+          ScreenClosed $screen 'Setup'
           Need $links.startup
           Need $links.desktop
           $startup = $shell.CreateShortcut($links.startup)
           if ($startup.Arguments -ne '--widget') { throw "The sign-in shortcut runs with '$($startup.Arguments)'." }
 
-          # Uninstalling takes all of it away again.
+          # Uninstalling takes all of it away again: the files, the screen's
+          # program if it is running, and its start at sign-in, which is the
+          # one value Ember adds to Windows when the USB screen is switched on.
+          $screen = StartScreen
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          New-ItemProperty -Path $runKey -Name 'Ember USB screen' -Value "`"$(Join-Path $app 'ember.exe')`" --screen" -PropertyType String -Force | Out-Null
           $run = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($run.ExitCode -ne 0) { throw "Uninstall ended with code $($run.ExitCode)." }
+          ScreenClosed $screen 'Uninstall'
+          if ($null -ne (Get-ItemProperty -Path $runKey).'Ember USB screen') { throw "The USB screen's start at sign-in is still there after uninstall." }
           for ($i = 0; $i -lt 30 -and (Test-Path $app); $i++) { Start-Sleep -Seconds 1 }
           Gone $app
           foreach ($link in $links.Values) { Gone $link }

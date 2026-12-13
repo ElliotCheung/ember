@@ -58,6 +58,8 @@ typedef _DriverIoD =
     );
 
 /// What each stage code from the DLL means, in plain words.
+String stageMessage(int code) => _stage(code);
+
 String _stage(int code) => switch (code) {
   -1 => 'The request was not one Ember knows how to make',
   -2 => 'Windows would not start its management service for this call',
@@ -73,12 +75,15 @@ String _stage(int code) => switch (code) {
   -12 => 'Windows would not open the Intel NUC Performance Driver',
   -13 => 'This is not a request Ember sends to the driver',
   -14 => 'The Intel NUC Performance Driver refused the request',
+  -16 => 'Windows would not open the screen\'s port',
+  -17 => 'The screen stopped answering',
+  -18 => 'Windows would not open the screen over USB',
   _ => 'The call failed',
 };
 
 /// The real computer, through `ember_hw.dll` beside the app.
 class NativeHw implements RawHw {
-  static const _abi = 1;
+  static const _abi = 3;
   static DynamicLibrary? _library;
 
   /// Set by the tests to try a built helper. The app never sets it: it
@@ -100,6 +105,10 @@ class NativeHw implements RawHw {
     }
     return _library = library;
   }
+
+  /// The helper itself, for the few callers that are not about the NUC's
+  /// own hardware (the USB screen).
+  static DynamicLibrary get library => _open();
 
   final DynamicLibrary _dll = _open();
 
@@ -200,6 +209,11 @@ class NativeHw implements RawHw {
   @override
   Map<String, dynamic> sample() =>
       jsonDecode(_text('ember_sample')) as Map<String, dynamic>;
+
+  @override
+  Map<String, dynamic> session() =>
+      jsonDecode(_text('ember_session', capacity: 2048))
+          as Map<String, dynamic>;
 
   /// Asks Windows to start the app again as administrator.
   bool relaunch(List<String> arguments) => using((arena) {

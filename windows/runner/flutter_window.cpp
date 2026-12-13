@@ -23,8 +23,9 @@ std::optional<int64_t> AsInteger(const flutter::EncodableValue& value) {
 
 }  // namespace
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool widget)
-    : project_(project), widget_(widget) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool widget,
+                             bool hidden)
+    : project_(project), widget_(widget), hidden_(hidden) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -122,6 +123,11 @@ bool FlutterWindow::OnCreate() {
         }
       });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // The USB screen's window draws nothing and is never shown.
+  if (hidden_) {
+    return true;
+  }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

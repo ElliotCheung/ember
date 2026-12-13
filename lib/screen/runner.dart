@@ -1,0 +1,251 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+
+import '../app_settings.dart';
+import '../hw/cooling.dart';
+import '../hw/monitor.dart';
+import '../hw/raw.dart';
+import '../ui/screen_panel.dart';
+import 'output.dart';
+import 'turing.dart';
+
+Map<String, dynamic> _session(RawHw hw, void _) {
+  try {
+    return hw.session();
+  } on HwException {
+    return const {};
+  }
+}
+
+EcKind _fansReadable(RawHw hw, void _) {
+  try {
+    final cooling = readCooling(hw, null);
+    return cooling.driverPresent && cooling.elevated
+        ? cooling.ec
+        : EcKind.unknown;
+  } on Object {
+    return EcKind.unknown;
+  }
+}
+
+/// This computer's addresses on its networks, Tailscale's first: what to
+/// type to reach it from somewhere else.
+Future<List<({String name, String address})>> localAddresses() async {
+  final found = <({String name, String address})>[];
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+    );
+    for (final interface in interfaces) {
+      if (interface.name.startsWith('vEthernet')) continue;
+      for (final address in interface.addresses) {
+        if (address.isLoopback || address.isLinkLocal) continue;
+        found.add((
+          name: addressLabel(interface.name, address.address),
+          address: address.address,
+        ));
+      }
+    }
+  } on Object {
+    // No list of networks: the picture says there is no address.
+  }
+  int rank(({String name, String address}) a) => a.name == 'Tailscale' ? 0 : 1;
+  return found..sort((a, b) => rank(a).compareTo(rank(b)));
+}
+
+/// Where the screen program leaves word of how it is doing, for the
+/// window to show: `screen-status.json` beside the settings.
+String? get screenStatusPath {
+  final settings = AppSettings.defaultPath;
+  return settings == null
+      ? null
+      : '${File(settings).parent.path}\\screen-status.json';
+}
+
+/// The last word from the screen program, or null when there is none or
+/// it is older than [fresh]: the program is not running.
+ScreenStatus? readScreenStatus(
+  String path, {
+  Duration fresh = const Duration(seconds: 15),
+  DateTime? now,
+}) {
+  try {
+    final json = jsonDecode(File(path).readAsStringSync());
+    if (json is! Map) return null;
+    final at = DateTime.tryParse('${json['at']}');
+    if (at == null) return null;
+    if ((now ?? DateTime.now()).difference(at).abs() > fresh) return null;
+    return ScreenStatus.fromJson(json);
+  } on Object {
+    return null;
+  }
+}
+
+/// The part of Ember that keeps the USB screen showing this computer's
+/// numbers. It runs as the signed-in person, with no window, and only
+/// reads: it never changes a fan, a light or a setting.
+class ScreenRunner {
+  final Backend backend;
+  final ScreenOutput output;
+
+  /// Read again before every picture, so the switch in the window takes
+  /// effect within seconds.
+  final AppSettings Function() settings;
+  final String? statusPath;
+  final String host;
+  final bool Function() systemDark;
+  final Future<List<({String name, String address})>> Function() addresses;
+  final DateTime Function() clock;
+
+  ScreenRunner({
+    required this.backend,
+    required this.output,
+    required this.settings,
+    required this.host,
+    this.statusPath,
+    bool Function()? systemDark,
+    Future<List<({String name, String address})>> Function()? addresses,
+    DateTime Function()? clock,
+  }) : systemDark =
+           systemDark ??
+           (() =>
+               ui.PlatformDispatcher.instance.platformBrightness ==
+               ui.Brightness.dark),
+       addresses = addresses ?? localAddresses,
+       clock = clock ?? DateTime.now;
+
+  EcKind? _ec;
+  final _load = <double>[];
+  var _addresses = const <({String name, String address})>[];
+  int _ticks = 0;
+  ScreenStatus? last;
+
+  /// The size drawn for: the small screen's until a larger one is found.
+  int _width = panelWidth, _height = panelHeight;
+
+  /// The picture last drawn, for the tests.
+  PanelData? shown;
+
+  /// Draws and sends one picture. False once the screen has been switched
+  /// off in the window: the screen is dark and this program should end.
+  Future<bool> tick() async {
+    final now = settings();
+    if (!now.screenOn) {
+      await output.close();
+      _report(null);
+      return false;
+    }
+    ScreenStatus status;
+    try {
+      final EcKind ec = _ec ?? await backend.run(_fansReadable, null);
+      _ec = ec;
+      final reading = await backend.run(readMonitor, ec);
+      final cpu = reading.cpuLoad;
+      if (cpu != null) {
+        if (_load.length >= 60) _load.removeAt(0);
+        _load.add(cpu);
+      }
+      if (_ticks++ % 15 == 0) _addresses = await addresses();
+      final data = shown = PanelData(
+        host: host,
+        now: clock(),
+        reading: reading,
+        load: List.of(_load),
+        session: await backend.run(_session, null),
+        addresses: _addresses,
+      );
+      final dark = switch (now.theme) {
+        ThemeChoice.dark => true,
+        ThemeChoice.light => false,
+        ThemeChoice.system => systemDark(),
+      };
+      Future<ScreenStatus> send() async => output.show(
+        await renderPanel(data, dark: dark, width: _width, height: _height),
+        width: _width,
+        height: _height,
+        brightness: now.screenBrightness,
+        flipped: now.screenFlipped,
+      );
+      status = await send();
+      // The screen that was found takes another size of picture: draw
+      // that size from now on, starting at once.
+      final width = status.width, height = status.height;
+      if (width != null &&
+          height != null &&
+          (width != _width || height != _height)) {
+        _width = width;
+        _height = height;
+        status = await send();
+      }
+    } on Object catch (error) {
+      status = ScreenStatus(ScreenState.problem, problem: '$error');
+    }
+    _report(last = status);
+    return true;
+  }
+
+  void _report(ScreenStatus? status) {
+    final path = statusPath;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (status == null) {
+        if (file.existsSync()) file.deleteSync();
+        return;
+      }
+      file
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            ...status.toJson(),
+            'at': DateTime.now().toIso8601String(),
+          }),
+        );
+    } on Object {
+      // The window then says the screen program is not running; the screen
+      // itself is unaffected.
+    }
+  }
+
+  /// Runs until the screen is switched off, a picture every two seconds
+  /// and never two at once. With [stopAfter], ends after that many.
+  Future<void> run({int? stopAfter}) async {
+    var done = 0;
+    while (true) {
+      final started = DateTime.now();
+      if (!await tick()) return;
+      if (stopAfter != null && ++done >= stopAfter) return;
+      final spent = DateTime.now().difference(started);
+      const pace = Duration(seconds: 2);
+      if (spent < pace) await Future<void>.delayed(pace - spent);
+    }
+  }
+}
+
+/// Writes a picture of red, green, blue, alpha bytes as a PNG file.
+Future<void> writePng(
+  Uint8List rgba,
+  int width,
+  int height,
+  String path,
+) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
+  final descriptor = ui.ImageDescriptor.raw(
+    buffer,
+    width: width,
+    height: height,
+    pixelFormat: ui.PixelFormat.rgba8888,
+  );
+  final codec = await descriptor.instantiateCodec();
+  final frame = await codec.getNextFrame();
+  final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+  frame.image.dispose();
+  codec.dispose();
+  descriptor.dispose();
+  buffer.dispose();
+  File(path).writeAsBytesSync(png!.buffer.asUint8List());
+}

@@ -16,8 +16,9 @@ class FlutterWindow : public Win32Window {
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
   // |widget| is true for the desktop widget's window, which can be placed,
   // dragged and closed from the app.
+  // |hidden| is true for the USB screen's window, which is never shown.
   explicit FlutterWindow(const flutter::DartProject& project,
-                         bool widget = false);
+                         bool widget = false, bool hidden = false);
   virtual ~FlutterWindow();
 
  protected:
@@ -33,6 +34,9 @@ class FlutterWindow : public Win32Window {
 
   // Whether this is the desktop widget's window.
   bool widget_ = false;
+
+  // Whether this window stays unseen.
+  bool hidden_ = false;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

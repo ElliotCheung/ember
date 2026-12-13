@@ -9,7 +9,7 @@ set_property(TARGET ember_hw PROPERTY CXX_STANDARD 17)
 set_property(TARGET ember_hw PROPERTY CXX_STANDARD_REQUIRED ON)
 set_property(TARGET ember_hw PROPERTY PREFIX "")
 target_link_libraries(ember_hw PRIVATE
-  ole32 oleaut32 wbemuuid setupapi pdh advapi32 shell32)
+  ole32 oleaut32 wbemuuid setupapi pdh advapi32 shell32 wtsapi32 winusb)
 if(MSVC)
   target_compile_options(ember_hw PRIVATE /W4 /utf-8 /EHsc /permissive-)
 endif()
