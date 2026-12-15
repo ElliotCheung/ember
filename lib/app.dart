@@ -64,8 +64,10 @@ class _EmberAppState extends State<EmberApp> {
       },
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      builder: (context, child) =>
-          WindowFrameTheme(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => WindowFrameTheme(
+        channel: windowChannel,
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: widget.startupProblem == null
           ? AppShell(hub: _hub, settings: widget.settings)
           : StartupProblem(widget.startupProblem!),

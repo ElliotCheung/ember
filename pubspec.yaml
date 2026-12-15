@@ -10,6 +10,8 @@ dependencies:
     sdk: flutter
   ffi: ^2.1.4
   fluent_ui: 4.17.0
+  paper_clay:
+    path: ../paper_clay
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -18,7 +20,3 @@ flutter:
   uses-material-design: true
   assets:
     - images/mark.png
-  fonts:
-    - family: Phosphor
-      fonts:
-        - asset: fonts/Phosphor.ttf

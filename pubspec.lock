@@ -176,6 +176,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.18.3"
+  paper_clay:
+    dependency: "direct main"
+    description:
+      path: "../paper_clay"
+      relative: true
+    source: path
+    version: "0.1.0"
   path:
     dependency: transitive
     description:

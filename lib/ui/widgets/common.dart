@@ -1,9 +1,10 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:paper_clay/common.dart';
 
 import '../theme.dart';
 import 'kit.dart';
 
-enum ChipTone { neutral, accent, ok, warn, bad }
+export 'package:paper_clay/common.dart';
 
 /// Pill-shaped status. State is in the words and the icon, not colour alone.
 class StatusChip extends StatelessWidget {
@@ -51,27 +52,6 @@ class StatusChip extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A bordered card, used where a group must read as one object.
-class Panel extends StatelessWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  const Panel({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-  });
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: padding,
-    decoration: BoxDecoration(
-      color: context.card,
-      border: Border.all(color: context.stroke),
-      borderRadius: Metrics.cardRadius,
-    ),
-    child: child,
-  );
 }
 
 /// A page: a serif title, one line under it, then its sections, in a

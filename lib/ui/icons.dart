@@ -1,11 +1,13 @@
 // Names follow the roles the app gives its icons, so a glyph is swapped here.
 // ignore_for_file: constant_identifier_names
 import 'package:flutter/widgets.dart' show IconData;
+import 'package:paper_clay/icon_font.dart';
 
 /// Phosphor Icons, regular weight: rounded line glyphs that sit with the warm
-/// paper-and-clay look. The font is bundled (fonts/Phosphor.ttf, MIT). One
-/// place maps the app's names to glyphs; the comment on each one is its
-/// Phosphor name, to look a glyph up at phosphoricons.com.
+/// paper-and-clay look. The font comes with the paper_clay package
+/// (fonts/Phosphor.ttf, MIT). One place maps the app's names to glyphs; the
+/// comment on each one is its Phosphor name, to look a glyph up at
+/// phosphoricons.com.
 abstract final class AppIcons {
   /// lightbulb
   static const lights = IconData(0xe2dc, fontFamily: _font);
@@ -112,5 +114,5 @@ abstract final class AppIcons {
   /// monitor
   static const screen = IconData(0xe32e, fontFamily: _font);
 
-  static const _font = 'Phosphor';
+  static const _font = iconFont;
 }

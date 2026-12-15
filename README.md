@@ -329,7 +329,7 @@ $env:EMBER_HW_DLL = 'build\windows\x64\runner\Release\ember_hw.dll'
 | `lib/hw/` | The protocol, in Dart: `leds.dart`, `cooling.dart`, `monitor.dart`, `report.dart`; `sim.dart` is the pretend NUC |
 | `lib/screen/` | The USB screen: `turing.dart` and `turing_usb.dart` are the two wire formats, `des.dart` and `png.dart` what the large one needs, `runner.dart` and `program.dart` the unseen copy that draws, `sim_screen.dart` the pretend screens |
 | `lib/hub.dart` | The app's picture of the computer; every write is read back; the heat guard for a held fan level |
-| `lib/ui/` | Screens; `theme.dart` and `widgets/kit.dart` are shared with folio and imprint; `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `screen_panel.dart` is the picture for the USB screen |
+| `lib/ui/` | Screens; the theme, the layout kit, the shared page widgets and the icon font come from the paper_clay package, shared with folio and imprint (`theme.dart` and `widgets/kit.dart` re-export it); `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `screen_panel.dart` is the picture for the USB screen |
 | `windows/runner/` | The window: the usual one, the small borderless one for `--widget`, or one that is never shown for `--screen` |
 | `test/` | `hw_test.dart`, `app_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
 | `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
