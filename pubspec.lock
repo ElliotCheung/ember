@@ -179,9 +179,11 @@ packages:
   paper_clay:
     dependency: "direct main"
     description:
-      path: "../paper_clay"
-      relative: true
-    source: path
+      path: "."
+      ref: "v0.1.0"
+      resolved-ref: "2d218dd8f5a1f68188aa31cf7158c5aaea8694d7"
+      url: "https://github.com/ElliotCheung/paper_clay.git"
+    source: git
     version: "0.1.0"
   path:
     dependency: transitive
