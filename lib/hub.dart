@@ -21,7 +21,7 @@ class Hub extends ChangeNotifier {
   /// A copy that only watches, such as the desktop widget: it never writes,
   /// so it leaves the fan guard to the main window.
   final bool readOnly;
-  Hub(this.backend, {this.version = '0.3.1', this.readOnly = false});
+  Hub(this.backend, {this.version = '0.3.2', this.readOnly = false});
 
   LedState? leds;
   CoolingState? cooling;
@@ -74,7 +74,7 @@ class Hub extends ChangeNotifier {
     _notify();
     try {
       final c = await _run(readCooling, null);
-      final l = await _run(readLeds, null);
+      final l = await _run(readLeds, _coding);
       cooling = c;
       leds = l;
       _retime();
@@ -171,12 +171,21 @@ class Hub extends ChangeNotifier {
     }
   }
 
+  /// How this firmware answers "what is this light showing", once a change
+  /// or a read has shown it. A later read falls back on it when the lights'
+  /// answers settle nothing by themselves.
+  IndicatorCoding? get _coding {
+    final now = leds;
+    return now == null || now.zones.isEmpty ? null : now.coding;
+  }
+
   void _replace(LedZone zone) {
     final now = leds;
     if (now == null) return;
     leds = LedState(
       link: now.link,
       version: now.version,
+      coding: zone.coding,
       problem: now.problem,
       zones: [
         for (final z in now.zones)
@@ -187,18 +196,52 @@ class Hub extends ChangeNotifier {
 
   /// Each of these returns null when the computer confirmed the change, or
   /// a sentence saying what went wrong.
-  Future<String?> chooseIndicator(int type, int indicator) => _write(() async {
-    _replace(await _run(setIndicator, (leds!.link, type, indicator)));
-  });
+  Future<String?> chooseIndicator(int type, int indicator) => _write(
+    () => _light(
+      _run(setIndicator, (leds!.link, type, indicator, leds!.coding)),
+    ),
+  );
 
   Future<String?> changeLight(int type, int indicator, Map<int, int> values) =>
-      _write(() async {
-        _replace(await _run(setItems, (leds!.link, type, indicator, values)));
-      });
+      _write(
+        () => _light(
+          _run(setItems, (leds!.link, type, indicator, values, leds!.coding)),
+        ),
+      );
 
   Future<String?> lightsOff() => _write(() async {
-    leds = await _run(allOff, leds!.link);
+    try {
+      leds = await _run(allOff, (leds!.link, _coding));
+    } on Object {
+      await _reread();
+      rethrow;
+    }
   });
+
+  /// Takes the light a change read back. When the change failed, reads the
+  /// lights again, so the page shows what the computer says and not what
+  /// it showed before.
+  Future<void> _light(Future<LedZone> change) async {
+    try {
+      final zone = await change;
+      final changed = zone.coding != leds?.coding;
+      _replace(zone);
+      // The change showed that the firmware answers the other way from
+      // what Ember had taken on trust: read the other lights that way too.
+      if (changed) await _reread();
+    } on Object {
+      await _reread();
+      rethrow;
+    }
+  }
+
+  Future<void> _reread() async {
+    try {
+      leds = await _run(readLeds, _coding);
+    } on Object {
+      // Keep the last picture; the failure itself is what gets reported.
+    }
+  }
 
   Future<String?> keepLights() => _write(() async {
     await _run(_save, leds!.link);

@@ -24,6 +24,18 @@ the wrong places, and redraws the fan on the Cooling page as a stop-frame
 film: ten drawings a second, each in a slightly different hand and a step
 further round. It changes nothing in how the fans or lights are set.
 
+Version 0.3.2 corrects how Ember reads a light's answer to "what are you
+showing". Intel's specification answers with the indicator's number. Ember
+read that answer as a bit first, so a light switched to *Drive activity* or
+*Network activity* was reported as unchanged ("still reports Power state")
+although the firmware had been told to switch it, and a light already on one
+of those was shown, and edited, as another. Ember now reads the number,
+recognises from the answers a firmware that uses bits instead, reads the
+lights again after a change that fails, and says what the firmware answered.
+**This correction has not run on a real NUC either**: it rests on Intel's
+specification and on how the Linux driver for these lights reads the same
+answer.
+
 Everything is built and tested against a pretend NUC that follows Intel's
 published light interface, the behaviour of Intel's own service and, for the
 fan table, Intel's NUC Performance Driver itself. The Windows build is
@@ -32,7 +44,7 @@ compiled and started on a plain Windows machine by the workflow in
 
 | Part | Based on | Checked on a NUC |
 |---|---|---|
-| Lights | Intel's published "WMI Interface for Intel NUC" specification | Reported working (0.1.0) |
+| Lights | Intel's published "WMI Interface for Intel NUC" specification | Reported working (0.1.0), then switching what a light shows was reported failing (0.3.1). The 0.3.2 correction: **No** |
 | Picture of the case | Intel's own drawings of the NUC 11 Enthusiast: the front panel figure in its Technical Product Specification and the lid in its logo plate guide | No. That the three small front lights count 1, 2, 3 from the left is Ember's reading; Intel's drawing shows them but does not number them |
 | Fan mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
 | Fan level | How Intel's NUC Performance Driver stores a fan table | **No** |
@@ -225,7 +237,11 @@ the monitor.
    fan presets and the power presets. If something is missing or looks
    wrong, copy the report; it says exactly what the firmware answered.
 4. **Lights** first, because a wrong light is harmless: change one light's
-   colour, then change it back.
+   colour, then change it back. Then switch what one light shows, say the
+   power button to *Drive activity*, watch the light itself, and switch it
+   back. If Ember says a light did not change, its message gives the
+   firmware's answer, and the Lights part of the Hardware report says how
+   Ember read every light's answer.
 5. **Cooling**: note the fan speeds, switch to *Cool*, and watch that the
    card shows *Running now* and the fans respond. Then try the mode you
    want. Watch the temperatures for a few minutes. A restart returns to the
@@ -311,7 +327,7 @@ To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinf
 installed:
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.1 installer\ember.iss   # dist\setup
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.2 installer\ember.iss   # dist\setup
 ```
 
 To try the built helper on the computer you are at (read only):

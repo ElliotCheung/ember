@@ -177,6 +177,9 @@ class LedZone {
   /// The firmware's own byte for that, kept for the hardware report.
   final int rawIndicator;
 
+  /// How that byte was read.
+  final IndicatorCoding coding;
+
   /// The settings of the current indicator that this light has.
   final List<ItemSpec> items;
 
@@ -189,6 +192,7 @@ class LedZone {
     required this.indicators,
     required this.indicator,
     required this.rawIndicator,
+    this.coding = IndicatorCoding.number,
     required this.items,
     required this.values,
   });
@@ -234,14 +238,23 @@ class LedState {
   /// The specification version the firmware says it follows, e.g. 0x0126.
   final int? version;
 
+  /// How this firmware names the indicator a light is showing.
+  final IndicatorCoding coding;
+
   /// Why there is nothing to show, when there is nothing to show.
   final String? problem;
   const LedState({
     this.link = const {},
     this.zones = const [],
     this.version,
+    this.coding = IndicatorCoding.number,
     this.problem,
   });
+
+  /// Whether the lights' own answers settle [coding], or it is the
+  /// specification's reading taken on trust.
+  bool get codingProven =>
+      zones.any((zone) => codingProof(zone.rawIndicator) != null);
 }
 
 LedLink findLedMethods(List<WmiMethod> methods) => {
@@ -265,23 +278,88 @@ ColorKind _colorKind(int bitmap) {
   return ColorKind.single;
 }
 
-/// The firmware names the current indicator by its bit, as it lists the
-/// choices. Some firmware answers with the plain number instead; accept
-/// that only when the byte cannot be read as a bit.
-int? decodeIndicator(int raw, int supported) {
-  if (raw != 0 && raw & (raw - 1) == 0 && supported & raw != 0) {
-    return raw.bitLength - 1;
+/// How the firmware answers "which indicator is this light showing".
+///
+/// Intel's specification gives the indicator's number, the same number that
+/// selects it, and that is what Ember expects. A firmware that answers with
+/// the indicator's bit instead, as it lists the choices, is recognised from
+/// its answers.
+enum IndicatorCoding { number, bit }
+
+/// What one answer proves about the coding. 0, 3, 5 and 6 can only be
+/// numbers and 8, 16, 32 and 64 only bits; 1, 2 and 4 read either way, and
+/// anything else is no indicator at all.
+IndicatorCoding? codingProof(int raw) => switch (raw) {
+  0 || 3 || 5 || 6 => IndicatorCoding.number,
+  8 || 16 || 32 || 64 => IndicatorCoding.bit,
+  _ => null,
+};
+
+/// The coding that fits what every light answered. When the answers settle
+/// nothing, or contradict each other, it is [known] (what an earlier change
+/// proved), or else the specification's plain number.
+IndicatorCoding inferCoding(Iterable<int> raws, [IndicatorCoding? known]) {
+  var number = false, bit = false;
+  for (final raw in raws) {
+    final proof = codingProof(raw);
+    if (proof == IndicatorCoding.number) number = true;
+    if (proof == IndicatorCoding.bit) bit = true;
   }
-  if (raw < 7 && supported & (1 << raw) != 0) return raw;
-  return null;
+  if (number != bit) {
+    return number ? IndicatorCoding.number : IndicatorCoding.bit;
+  }
+  return known ?? IndicatorCoding.number;
 }
 
-LedZone readZone(RawHw hw, LedLink link, int type) {
+/// The coding shown by a light's answer after it was told to show [asked].
+/// An answer that moved to exactly what one reading predicts proves that
+/// reading: the number and the bit of an indicator are never the same byte.
+IndicatorCoding codingAfterChange(
+  int before,
+  int after,
+  int asked,
+  IndicatorCoding assumed,
+) {
+  final proof = codingProof(after);
+  if (proof != null) return proof;
+  if (after != before) {
+    if (after == asked) return IndicatorCoding.number;
+    if (after == 1 << asked) return IndicatorCoding.bit;
+  }
+  return assumed;
+}
+
+/// The indicator an answer names, or null when it names none this light
+/// has.
+int? decodeIndicator(int raw, int supported, IndicatorCoding coding) {
+  final int index;
+  if (coding == IndicatorCoding.bit) {
+    if (raw <= 0 || raw & (raw - 1) != 0) return null;
+    index = raw.bitLength - 1;
+  } else {
+    index = raw;
+  }
+  if (index < 0 || index > 6 || supported & (1 << index) == 0) return null;
+  return index;
+}
+
+int _showing(RawHw hw, LedLink link, int type) =>
+    firmwareData(hw, _need(link, LedMethod.get), [0, type])[0];
+
+/// Reads one light. [showing] is its answer to "what are you showing",
+/// when the caller has just read it.
+LedZone readZone(
+  RawHw hw,
+  LedLink link,
+  int type,
+  IndicatorCoding coding, {
+  int? showing,
+}) {
   final query = _need(link, LedMethod.query), get = _need(link, LedMethod.get);
   final color = _colorKind(firmwareData(hw, query, [1, type])[0]);
   final indicators = firmwareData(hw, query, [2, type])[0] & 0x7f;
-  final raw = firmwareData(hw, get, [0, type])[0];
-  final indicator = decodeIndicator(raw, indicators);
+  final raw = showing ?? _showing(hw, link, type);
+  final indicator = decodeIndicator(raw, indicators, coding);
   var items = const <ItemSpec>[];
   final values = <int, int>{};
   if (indicator != null && indicator != Indicator.off) {
@@ -305,14 +383,16 @@ LedZone readZone(RawHw hw, LedLink link, int type) {
     indicators: indicators,
     indicator: indicator,
     rawIndicator: raw,
+    coding: coding,
     items: items,
     values: values,
   );
 }
 
 /// Reads every light. Never throws: a computer without the interface gives
-/// a state with a [LedState.problem].
-LedState readLeds(RawHw hw, void _) {
+/// a state with a [LedState.problem]. [known] is the coding an earlier
+/// change proved, for when the answers themselves settle nothing.
+LedState readLeds(RawHw hw, IndicatorCoding? known) {
   final LedLink link;
   try {
     link = findLedMethods(hw.wmiMethods());
@@ -327,9 +407,14 @@ LedState readLeds(RawHw hw, void _) {
   }
   try {
     final types = littleEndian(firmwareData(hw, link[LedMethod.query]!, [0]));
-    final zones = [
+    final showing = {
       for (var type = 0; type < 24; type++)
-        if (types & (1 << type) != 0) readZone(hw, link, type),
+        if (types & (1 << type) != 0) type: _showing(hw, link, type),
+    };
+    final coding = inferCoding(showing.values, known);
+    final zones = [
+      for (final MapEntry(key: type, value: raw) in showing.entries)
+        readZone(hw, link, type, coding, showing: raw),
     ];
     int? version;
     final versionMethod = link[LedMethod.version];
@@ -339,32 +424,68 @@ LedState readLeds(RawHw hw, void _) {
         version = answer[1] | (answer[2] << 8);
       }
     }
-    return LedState(link: link, zones: zones, version: version);
+    return LedState(
+      link: link,
+      zones: zones,
+      version: version,
+      coding: coding,
+    );
   } on HwException catch (error) {
     return LedState(link: link, problem: error.toString());
   }
 }
 
-/// Switches what a light shows, then reads the light back.
-LedZone setIndicator(RawHw hw, (LedLink, int, int) request) {
-  final (link, type, indicator) = request;
+String _byte(int raw) => '0x${raw.toRadixString(16).padLeft(2, '0')}';
+
+/// Switches what a light shows, then asks the light what it shows.
+///
+/// The request is (methods, light, indicator, coding). The light's answer
+/// after the switch is read by the coding it proves, so a firmware that
+/// answers the other way from what Ember took on trust is understood here,
+/// and the returned light carries that coding.
+LedZone setIndicator(RawHw hw, (LedLink, int, int, IndicatorCoding) request) {
+  final (link, type, indicator, assumed) = request;
+  final before = _showing(hw, link, type);
   firmwareData(hw, _need(link, LedMethod.setIndicator), [type, indicator]);
-  final zone = readZone(hw, link, type);
+  final after = _showing(hw, link, type);
+  final coding = codingAfterChange(before, after, indicator, assumed);
+  final zone = readZone(hw, link, type, coding, showing: after);
   if (zone.indicator != indicator) {
+    final asked = Indicator.name(indicator);
     throw HwException(
-      'The firmware accepted the change, but ${zone.name} still reports '
-      '${zone.indicator == null ? 'something else' : Indicator.name(zone.indicator!)}',
+      zone.indicator == null
+          ? 'The firmware said yes to $asked, but ${zone.name} then gave '
+                'an answer Ember cannot read: ${_byte(after)}'
+          : 'The firmware said yes to $asked, but ${zone.name} still '
+                'reports ${Indicator.name(zone.indicator!)}. Its answer was '
+                '${_byte(after)}',
     );
   }
   return zone;
 }
 
+String _itemName(ItemKind kind) => switch (kind) {
+  ItemKind.brightness => 'brightness',
+  ItemKind.behavior => 'style',
+  ItemKind.frequency => 'speed',
+  ItemKind.red => 'red',
+  ItemKind.green => 'green',
+  ItemKind.blue => 'blue',
+  ItemKind.dualColor => 'colour',
+  ItemKind.driveBehavior => 'drive activity setting',
+  ItemKind.networkPort => 'network port',
+  ItemKind.limitScheme => 'colour scheme',
+};
+
 /// Changes settings of a light's current indicator, then reads them back.
-/// Values outside the specification's range are refused before they are
-/// sent.
-LedZone setItems(RawHw hw, (LedLink, int, int, Map<int, int>) request) {
-  final (link, type, indicator, changes) = request;
-  final before = readZone(hw, link, type);
+/// The request is (methods, light, indicator, changes, coding). Values
+/// outside the specification's range are refused before they are sent.
+LedZone setItems(
+  RawHw hw,
+  (LedLink, int, int, Map<int, int>, IndicatorCoding) request,
+) {
+  final (link, type, indicator, changes, coding) = request;
+  final before = readZone(hw, link, type, coding);
   if (before.indicator != indicator) {
     throw HwException('${before.name} changed while you were editing it');
   }
@@ -380,21 +501,28 @@ LedZone setItems(RawHw hw, (LedLink, int, int, Map<int, int>) request) {
     }
     firmwareData(hw, set, [type, indicator, entry.key, entry.value]);
   }
-  final after = readZone(hw, link, type);
+  final after = readZone(hw, link, type, coding);
   for (final entry in changes.entries) {
-    if (after.values[entry.key] != entry.value) {
+    final got = after.values[entry.key];
+    if (got != entry.value) {
+      final spec = before.items.firstWhere((i) => i.index == entry.key);
       throw HwException(
-        'The firmware accepted the change, but ${after.name} reads back a '
-        'different value',
+        'The firmware said yes, but ${after.name} reads back '
+        '${_itemName(spec.kind)} ${got ?? 'nothing'} where Ember sent '
+        '${entry.value}',
       );
     }
   }
   return after;
 }
 
-/// Turns every light that can be turned off, off.
-LedState allOff(RawHw hw, LedLink link) {
-  final state = readLeds(hw, null);
+/// Turns every light that can be turned off, off, then reads the lights
+/// and says which, if any, stayed on. The request is (methods, coding).
+LedState allOff(RawHw hw, (LedLink, IndicatorCoding?) request) {
+  final (link, known) = request;
+  final state = readLeds(hw, known);
+  if (state.problem != null) throw HwException(state.problem!);
+  final asked = <int>{};
   for (final zone in state.zones) {
     if (zone.indicators & (1 << Indicator.off) != 0 &&
         zone.indicator != Indicator.off) {
@@ -402,9 +530,25 @@ LedState allOff(RawHw hw, LedLink link) {
         zone.type,
         Indicator.off,
       ]);
+      asked.add(zone.type);
     }
   }
-  return readLeds(hw, null);
+  // Off answers 6 as a number and 64 as a bit, so these answers settle the
+  // coding whatever the lights showed before.
+  final after = readLeds(hw, state.coding);
+  if (after.problem != null) throw HwException(after.problem!);
+  final still = [
+    for (final zone in after.zones)
+      if (asked.contains(zone.type) && zone.indicator != Indicator.off)
+        zone.name,
+  ];
+  if (still.isNotEmpty) {
+    throw HwException(
+      'The firmware said yes, but ${still.join(', ')} '
+      '${still.length == 1 ? 'does' : 'do'} not report Off',
+    );
+  }
+  return after;
 }
 
 /// Asks the firmware to keep the lights as they are now across restarts.

@@ -16,9 +16,13 @@ class SimHw implements RawHw {
   final EcKind ec;
   final bool hasFirmware;
 
-  /// Answer "what does this light show" with the plain number instead of
-  /// its bit, as some firmware might.
-  final bool plainIndicator;
+  /// How it answers "what does this light show": with the indicator's
+  /// number, as the specification says, or with its bit, as some firmware
+  /// might.
+  final IndicatorCoding indicatorCoding;
+
+  /// A firmware that says yes to every light change and changes nothing.
+  final bool deafLights;
 
   @override
   bool elevated;
@@ -38,12 +42,15 @@ class SimHw implements RawHw {
   SimHw({
     this.ec = EcKind.nuc21,
     this.hasFirmware = true,
-    this.plainIndicator = false,
+    this.indicatorCoding = IndicatorCoding.number,
+    this.deafLights = false,
+    Map<int, int>? showing,
     this.elevated = true,
     this.driverPresent = true,
     this.powerLocked = false,
   }) {
     _table = _tableFor(_preset(1));
+    if (showing != null) _indicator.addAll(showing);
   }
 
   static const _zones = [0, 2, 4, 5, 6];
@@ -168,7 +175,9 @@ class SimHw implements RawHw {
         if (!_zones.contains(c[1])) return _answer(0xE2);
         if (c[0] == 0) {
           final now = _indicator[c[1]]!;
-          return _answer(0, [plainIndicator ? now : 1 << now]);
+          return _answer(0, [
+            indicatorCoding == IndicatorCoding.number ? now : 1 << now,
+          ]);
         }
         if (c[0] == 1) {
           final item = _item(c[2], c[3]);
@@ -183,7 +192,7 @@ class SimHw implements RawHw {
         if (c[1] > 6 || _indicatorMask & (1 << c[1]) == 0) {
           return _answer(0xE4);
         }
-        _indicator[c[0]] = c[1];
+        if (!deafLights) _indicator[c[0]] = c[1];
         log.add('led ${c[0]} indicator ${c[1]}');
         return _answer(0);
       case 'SetLedControlItem':
@@ -192,7 +201,7 @@ class SimHw implements RawHw {
         if (item == null) return _answer(0xE4);
         final (low, high) = itemRange(item.kind);
         if (c[3] < low || c[3] > high) return _answer(0xE4);
-        _values[(c[0], c[1], c[2])] = c[3];
+        if (!deafLights) _values[(c[0], c[1], c[2])] = c[3];
         log.add('led ${c[0]} indicator ${c[1]} item ${c[2]} = ${c[3]}');
         return _answer(0);
       case 'SaveLedConfig':

@@ -34,57 +34,314 @@ void main() {
       expect(link, {3: 'Anything', 4: 'Else'});
     });
 
-    test('reads the current indicator as a bit or as a number', () {
-      expect(decodeIndicator(1, 0x67), 0);
-      expect(decodeIndicator(0x20, 0x67), 5);
-      expect(decodeIndicator(0x40, 0x67), 6);
-      // Not a single supported bit: taken as the plain number.
-      expect(decodeIndicator(5, 0x67), 5);
-      expect(decodeIndicator(0, 0x67), 0);
-      expect(decodeIndicator(3, 0x67), isNull);
-      final plain = readLeds(SimHw(plainIndicator: true), null);
-      expect(plain.zones.last.indicator, Indicator.powerLimit);
+    test('reads what a light shows as a number, or as a bit', () {
+      const number = IndicatorCoding.number, bit = IndicatorCoding.bit;
+      // The specification's reading: the answer is the indicator's number.
+      expect(decodeIndicator(0, 0x67, number), Indicator.powerState);
+      expect(decodeIndicator(1, 0x67, number), Indicator.drive);
+      expect(decodeIndicator(2, 0x67, number), Indicator.network);
+      expect(decodeIndicator(5, 0x67, number), Indicator.powerLimit);
+      expect(decodeIndicator(6, 0x67, number), Indicator.off);
+      // Not an indicator this light has, or not an indicator at all.
+      expect(decodeIndicator(3, 0x67, number), isNull);
+      expect(decodeIndicator(4, 0x67, number), isNull);
+      expect(decodeIndicator(0x20, 0x67, number), isNull);
+      // The other reading: the answer is the indicator's bit.
+      expect(decodeIndicator(1, 0x67, bit), Indicator.powerState);
+      expect(decodeIndicator(2, 0x67, bit), Indicator.drive);
+      expect(decodeIndicator(4, 0x67, bit), Indicator.network);
+      expect(decodeIndicator(0x20, 0x67, bit), Indicator.powerLimit);
+      expect(decodeIndicator(0x40, 0x67, bit), Indicator.off);
+      expect(decodeIndicator(0, 0x67, bit), isNull);
+      expect(decodeIndicator(3, 0x67, bit), isNull);
+      expect(decodeIndicator(8, 0x67, bit), isNull);
+    });
+
+    test('tells from the answers which way a firmware answers', () {
+      const number = IndicatorCoding.number, bit = IndicatorCoding.bit;
+      expect([0, 3, 5, 6].map(codingProof), everyElement(number));
+      expect([8, 16, 32, 64].map(codingProof), everyElement(bit));
+      expect([1, 2, 4, 7, 9, 128].map(codingProof), everyElement(isNull));
+
+      expect(inferCoding([0, 0, 1, 2, 5]), number);
+      expect(inferCoding([1, 1, 2, 4, 32]), bit);
+      // Nothing settles it: the specification's number, unless an earlier
+      // change showed otherwise.
+      expect(inferCoding([1, 2, 4]), number);
+      expect(inferCoding([1, 2, 4], bit), bit);
+      expect(inferCoding([]), number);
+      // Answers that contradict each other settle nothing either.
+      expect(inferCoding([0, 32]), number);
+      expect(inferCoding([0, 32], bit), bit);
+
+      // After a change, the byte the answer moved to says which.
+      expect(codingAfterChange(0, 1, Indicator.drive, bit), number);
+      expect(codingAfterChange(1, 2, Indicator.drive, number), bit);
+      expect(codingAfterChange(1, 4, Indicator.network, number), bit);
+      expect(codingAfterChange(1, 2, Indicator.network, bit), number);
+      expect(codingAfterChange(1, 6, Indicator.off, bit), number);
+      expect(codingAfterChange(1, 64, Indicator.off, number), bit);
+      // An answer that did not move proves nothing.
+      expect(codingAfterChange(1, 1, Indicator.network, number), number);
+      expect(codingAfterChange(1, 1, Indicator.network, bit), bit);
+    });
+
+    test('reads a firmware that answers with numbers, as Intel says', () {
+      final state = readLeds(SimHw(), null);
+      expect(state.coding, IndicatorCoding.number);
+      expect(state.codingProven, isTrue);
+      expect(state.zones.map((z) => z.rawIndicator), [0, 0, 1, 2, 5]);
+      expect(state.zones.map((z) => z.indicator), [
+        Indicator.powerState,
+        Indicator.powerState,
+        Indicator.drive,
+        Indicator.network,
+        Indicator.powerLimit,
+      ]);
+    });
+
+    test('reads a firmware that answers with bits', () {
+      final state = readLeds(
+        SimHw(indicatorCoding: IndicatorCoding.bit),
+        null,
+      );
+      expect(state.coding, IndicatorCoding.bit);
+      expect(state.codingProven, isTrue);
+      expect(state.zones.map((z) => z.rawIndicator), [1, 1, 2, 4, 32]);
+      expect(state.zones.map((z) => z.indicator), [
+        Indicator.powerState,
+        Indicator.powerState,
+        Indicator.drive,
+        Indicator.network,
+        Indicator.powerLimit,
+      ]);
     });
 
     test('switches an indicator and reads it back', () {
       final hw = SimHw();
-      final link = readLeds(hw, null).link;
-      final zone = setIndicator(hw, (link, 2, Indicator.off));
+      final state = readLeds(hw, null);
+      final zone = setIndicator(hw, (
+        state.link,
+        2,
+        Indicator.off,
+        state.coding,
+      ));
       expect(zone.indicator, Indicator.off);
       expect(zone.items, isEmpty);
       expect(hw.log, ['led 2 indicator 6']);
     });
 
+    // The fault this guards against: Ember read the firmware's answer 1 as
+    // "Power state" and 2 as "Drive activity", so a light that had switched
+    // was reported as unchanged.
+    test('a switch to drive or network activity reads back as that', () {
+      for (final coding in IndicatorCoding.values) {
+        final hw = SimHw(indicatorCoding: coding);
+        final state = readLeds(hw, null);
+        expect(state.coding, coding);
+        for (final choice in [Indicator.drive, Indicator.network]) {
+          final zone = setIndicator(hw, (state.link, 0, choice, state.coding));
+          expect(zone.indicator, choice);
+          expect(zone.coding, coding);
+          expect(zone.items, isNotEmpty);
+          expect(readLeds(hw, null).zones.first.indicator, choice);
+        }
+        expect(hw.log, ['led 0 indicator 1', 'led 0 indicator 2']);
+      }
+    });
+
+    test('a colour goes to the indicator the light really shows', () {
+      for (final coding in IndicatorCoding.values) {
+        // The power button starts on Drive activity.
+        final hw = SimHw(indicatorCoding: coding, showing: {0: 1});
+        final state = readLeds(hw, null);
+        final power = state.zones.first;
+        expect(power.indicator, Indicator.drive);
+        final red = power.items.firstWhere((i) => i.kind == ItemKind.red);
+        final after = setItems(hw, (
+          state.link,
+          0,
+          Indicator.drive,
+          {red.index: 12},
+          state.coding,
+        ));
+        expect(after.values[red.index], 12);
+        expect(hw.log, ['led 0 indicator 1 item ${red.index} = 12']);
+      }
+    });
+
+    test('a switch settles the reading when the answers did not', () {
+      // Every light answers 1, 2 or 4, which reads either way, and this
+      // firmware means bits by them.
+      final hw = SimHw(
+        indicatorCoding: IndicatorCoding.bit,
+        showing: {0: 0, 2: 1, 4: 2, 5: 0, 6: 1},
+      );
+      final before = readLeds(hw, null);
+      expect(before.zones.map((z) => z.rawIndicator), [1, 2, 4, 1, 2]);
+      expect(before.codingProven, isFalse);
+      expect(before.coding, IndicatorCoding.number);
+
+      final zone = setIndicator(hw, (
+        before.link,
+        0,
+        Indicator.network,
+        before.coding,
+      ));
+      expect(zone.rawIndicator, 4);
+      expect(zone.coding, IndicatorCoding.bit);
+      expect(zone.indicator, Indicator.network);
+      // The answers still settle nothing; what the switch showed does.
+      final after = readLeds(hw, zone.coding);
+      expect(after.codingProven, isFalse);
+      expect(after.coding, IndicatorCoding.bit);
+      expect(after.zones.map((z) => z.indicator), [
+        Indicator.network,
+        Indicator.drive,
+        Indicator.network,
+        Indicator.powerState,
+        Indicator.drive,
+      ]);
+    });
+
+    test('says what the firmware answered when a light does not change', () {
+      final hw = SimHw(deafLights: true);
+      final state = readLeds(hw, null);
+      expect(
+        () => setIndicator(hw, (
+          state.link,
+          0,
+          Indicator.drive,
+          state.coding,
+        )),
+        throwsA(
+          isA<HwException>().having(
+            (e) => e.toString(),
+            'message',
+            allOf(
+              contains('said yes to Drive activity'),
+              contains('Power button still reports Power state'),
+              contains('0x00'),
+            ),
+          ),
+        ),
+      );
+      expect(
+        () => setItems(hw, (state.link, 0, 0, {3: 201}, state.coding)),
+        throwsA(
+          isA<HwException>().having(
+            (e) => e.toString(),
+            'message',
+            allOf(contains('reads back red'), contains('Ember sent 201')),
+          ),
+        ),
+      );
+      expect(
+        () => allOff(hw, (state.link, state.coding)),
+        throwsA(
+          isA<HwException>().having(
+            (e) => e.toString(),
+            'message',
+            allOf(contains('Power button'), contains('do not report Off')),
+          ),
+        ),
+      );
+    });
+
     test('changes a colour and reads it back', () {
       final hw = SimHw();
-      final link = readLeds(hw, null).link;
-      final zone = setItems(hw, (link, 0, 0, {3: 201, 4: 106, 5: 75}));
+      final state = readLeds(hw, null);
+      final zone = setItems(hw, (
+        state.link,
+        0,
+        0,
+        {3: 201, 4: 106, 5: 75},
+        state.coding,
+      ));
       expect(zone.rgb, 0xc96a4b);
       expect(hw.log, hasLength(3));
     });
 
     test('refuses a value outside the published range before sending', () {
       final hw = SimHw();
-      final link = readLeds(hw, null).link;
+      final state = readLeds(hw, null);
       expect(
-        () => setItems(hw, (link, 0, 0, {0: 101})),
+        () => setItems(hw, (state.link, 0, 0, {0: 101}, state.coding)),
         throwsA(isA<HwException>()),
       );
       expect(
-        () => setItems(hw, (link, 0, 0, {40: 1})),
+        () => setItems(hw, (state.link, 0, 0, {40: 1}, state.coding)),
         throwsA(isA<HwException>()),
       );
       expect(hw.log, isEmpty);
     });
 
     test('turns everything off and saves only when asked', () {
-      final hw = SimHw();
-      final link = readLeds(hw, null).link;
-      final state = allOff(hw, link);
-      expect(state.zones.every((z) => z.indicator == Indicator.off), isTrue);
-      expect(hw.saved, isFalse);
-      saveLeds(hw, link);
-      expect(hw.saved, isTrue);
+      for (final coding in IndicatorCoding.values) {
+        final hw = SimHw(indicatorCoding: coding);
+        final link = readLeds(hw, null).link;
+        final state = allOff(hw, (link, null));
+        expect(state.coding, coding);
+        expect(
+          state.zones.every((z) => z.indicator == Indicator.off),
+          isTrue,
+        );
+        expect(hw.saved, isFalse);
+        saveLeds(hw, link);
+        expect(hw.saved, isTrue);
+      }
+    });
+
+    test('the hub keeps the page true to the firmware', () async {
+      // A change that works: the light is the one the firmware now shows.
+      final sim = SimHw();
+      final hub = Hub(SimBackend(sim));
+      await hub.refresh();
+      expect(await hub.chooseIndicator(0, Indicator.drive), isNull);
+      expect(hub.leds!.zones.first.indicator, Indicator.drive);
+      expect(await hub.chooseIndicator(0, Indicator.network), isNull);
+      expect(hub.leds!.zones.first.indicator, Indicator.network);
+      expect(await hub.lightsOff(), isNull);
+      expect(
+        hub.leds!.zones.map((z) => z.indicator),
+        everyElement(Indicator.off),
+      );
+      hub.dispose();
+
+      // A change the firmware does not make: said plainly, nothing redrawn.
+      final deaf = Hub(SimBackend(SimHw(deafLights: true)));
+      await deaf.refresh();
+      final problem = await deaf.chooseIndicator(0, Indicator.drive);
+      expect(problem, contains('still reports Power state'));
+      expect(deaf.leds!.zones.first.indicator, Indicator.powerState);
+      expect(await deaf.lightsOff(), contains('not report Off'));
+      expect(deaf.leds!.zones.first.indicator, Indicator.powerState);
+      expect(deaf.busy, isFalse);
+      deaf.dispose();
+    });
+
+    test('the hub reads every light the way a switch showed', () async {
+      final sim = SimHw(
+        indicatorCoding: IndicatorCoding.bit,
+        showing: {0: 0, 2: 1, 4: 2, 5: 0, 6: 1},
+      );
+      final hub = Hub(SimBackend(sim));
+      await hub.refresh();
+      expect(hub.leds!.coding, IndicatorCoding.number);
+      expect(await hub.chooseIndicator(0, Indicator.network), isNull);
+      expect(hub.leds!.coding, IndicatorCoding.bit);
+      expect(hub.leds!.zones.map((z) => z.indicator), [
+        Indicator.network,
+        Indicator.drive,
+        Indicator.network,
+        Indicator.powerState,
+        Indicator.drive,
+      ]);
+      // A later reading keeps what the switch showed.
+      await hub.refresh();
+      expect(hub.leds!.coding, IndicatorCoding.bit);
+      expect(hub.leds!.zones[3].indicator, Indicator.powerState);
+      hub.dispose();
     });
 
     test('says so when there is no firmware interface', () {
@@ -359,15 +616,19 @@ void main() {
 
   test('the hardware report reads and never writes', () {
     final hw = _Recording(SimHw());
-    final report = buildReport(hw, '0.3.1');
+    final report = buildReport(hw, '0.3.2');
     expect(report, contains('PlatformCapabilityReport'));
     expect(report, contains('preset Quiet: 00 01 00 01'));
     expect(report, contains('BALANCED: PL1 45 W'));
     expect(report, contains('Power button: rgb'));
+    expect(
+      report,
+      contains('showing answers read as: numbers (the answers below settle'),
+    );
     expect(hw.writes, isEmpty);
     expect((hw.inner as SimHw).log, isEmpty);
     expect(
-      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.3.1'),
+      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.3.2'),
       contains('failed'),
     );
   });

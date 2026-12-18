@@ -134,6 +134,13 @@ String buildReport(RawHw hw, String appVersion) {
     line('specification: 0x${leds.version!.toRadixString(16)}');
   }
   if (leds.problem != null) line('problem: ${leds.problem}');
+  if (leds.zones.isNotEmpty) {
+    final how = leds.coding == IndicatorCoding.number ? 'numbers' : 'bits';
+    final why = leds.codingProven
+        ? 'the answers below settle it'
+        : 'taken on trust, nothing below settles it';
+    line('showing answers read as: $how ($why)');
+  }
   final query = leds.link[LedMethod.query];
   if (query != null) {
     line('types: ${guard(() => hex(hw.wmiCall(query, [0, 0, 0, 0])))}');

@@ -347,6 +347,46 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('lights: what a light shows changes, and the page follows', (
+    tester,
+  ) async {
+    final sim = await start(tester);
+    await go(tester, 'lights');
+    await press(tester, 'light-shows');
+    await tester.tap(find.text('Drive activity').last);
+    await tester.pumpAndSettle();
+    expect(sim.log, ['led 0 indicator 1']);
+    expect(readLeds(sim, null).zones.first.indicator, Indicator.drive);
+    expect(find.text('Power button did not change'), findsNothing);
+    expect(find.text('Flickers as the drives read and write'), findsOneWidget);
+
+    await press(tester, 'light-shows');
+    await tester.tap(find.text('Network activity').last);
+    await tester.pumpAndSettle();
+    expect(readLeds(sim, null).zones.first.indicator, Indicator.network);
+    expect(find.text('Power button did not change'), findsNothing);
+    expect(find.text('Flickers with wired network traffic'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('lights: a change the firmware does not make is said plainly', (
+    tester,
+  ) async {
+    final sim = await start(tester, hw: SimHw(deafLights: true));
+    await go(tester, 'lights');
+    await press(tester, 'light-shows');
+    await tester.tap(find.text('Drive activity').last);
+    await tester.pumpAndSettle();
+    expect(sim.log, ['led 0 indicator 1']);
+    expect(find.text('Power button did not change'), findsOneWidget);
+    // The page still shows what the firmware says the light is doing.
+    expect(
+      find.text('Follows whether the computer is on, asleep or in standby'),
+      findsOneWidget,
+    );
+    await finish(tester);
+  });
+
   testWidgets('lights: another zone and another state of the computer', (
     tester,
   ) async {
@@ -408,7 +448,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.3.1 hardware report'));
+    expect(text.data, contains('Ember 0.3.2 hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);
