@@ -127,18 +127,20 @@ class CoolingPage extends StatelessWidget {
             'from its BIOS setting again.',
       ),
       if (block != null && state.elevated) ...[
-        Notice(block, icon: AppIcons.info),
+        Notice(title: Text(block), icon: AppIcons.info),
         const SizedBox(height: 12),
       ],
       if (guard != null) ...[
         Notice(
           key: const ValueKey('fan-guard'),
-          guard.problem == null
-              ? 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
-                    'put the fans back on automatic.'
-              : 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
-                    'tried to put the fans back on automatic, but could not: '
-                    '${guard.problem}',
+          title: Text(
+            guard.problem == null
+                ? 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
+                      'put the fans back on automatic.'
+                : 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
+                      'tried to put the fans back on automatic, but could not: '
+                      '${guard.problem}',
+          ),
           icon: AppIcons.warning,
           tone: ChipTone.warn,
           action: Button(
@@ -231,7 +233,7 @@ class CoolingPage extends StatelessWidget {
             'from the BIOS setting.',
       ),
       if (block != null && state.elevated) ...[
-        Notice(block, icon: AppIcons.info),
+        Notice(title: Text(block), icon: AppIcons.info),
         const SizedBox(height: 12),
       ],
       if (state.profiles.isNotEmpty)
@@ -291,9 +293,9 @@ class CoolingPage extends StatelessWidget {
     if (hub.confirmedCooling) return true;
     final yes = await showDialog<bool>(
       context: context,
-      builder: (context) => ContentDialog(
-        title: Text(title, style: context.serif(20)),
-        content: Text(body, style: context.body),
+      builder: (context) => PaperDialog(
+        title: Text(title),
+        content: Text(body),
         actions: [
           Button(
             onPressed: () => Navigator.pop(context, false),
@@ -306,6 +308,7 @@ class CoolingPage extends StatelessWidget {
           ),
         ],
       ),
+      barrierColor: dialogScrim,
     );
     if (yes == true) hub.confirmedCooling = true;
     return yes == true;
@@ -391,11 +394,8 @@ class _FanLevelState extends State<_FanLevel> {
         hub.confirmedHold ||
         await showDialog<bool>(
               context: context,
-              builder: (context) => ContentDialog(
-                title: Text(
-                  'Hold the fans at $percent %?',
-                  style: context.serif(20),
-                ),
+              builder: (context) => PaperDialog(
+                title: Text('Hold the fans at $percent %?'),
                 content: Text(
                   'Every fan will run at $percent % of its full speed '
                   'whatever the temperature. The fans no longer speed up '
@@ -423,6 +423,7 @@ class _FanLevelState extends State<_FanLevel> {
                   ),
                 ],
               ),
+              barrierColor: dialogScrim,
             ) ==
             true;
     if (!yes || !mounted) return;

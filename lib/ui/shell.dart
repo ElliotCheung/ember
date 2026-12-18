@@ -298,16 +298,20 @@ class _AppShellState extends State<AppShell> {
       if (_hub.demo)
         const Notice(
           key: ValueKey('demo-banner'),
-          'Demo mode. This is a pretend NUC, so nothing here touches your '
-          'computer.',
+          title: Text(
+            'Demo mode. This is a pretend NUC, so nothing here touches your '
+            'computer.',
+          ),
           icon: AppIcons.info,
           tone: ChipTone.accent,
         ),
       if (!_hub.elevated)
         Notice(
           key: const ValueKey('admin-banner'),
-          'Windows only lets an administrator reach the firmware and the '
-          'fans. Until then Ember shows what Windows itself reports.',
+          title: Text(
+            'Windows only lets an administrator reach the firmware and the '
+            'fans. Until then Ember shows what Windows itself reports.',
+          ),
           icon: AppIcons.admin_needed,
           tone: ChipTone.warn,
           action: Button(
@@ -417,43 +421,5 @@ class _AppShellState extends State<AppShell> {
     ),
     clipBehavior: Clip.antiAlias,
     child: child,
-  );
-}
-
-/// Shown in place of the app when its hardware helper could not load.
-class StartupProblem extends StatelessWidget {
-  final String details;
-  const StartupProblem(this.details, {super.key});
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.pageFill,
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(AppIcons.warning, size: 28, color: context.warn),
-              const SizedBox(height: 12),
-              Text('Ember could not start', style: context.serif(24)),
-              const SizedBox(height: 8),
-              Text(
-                'The part of Ember that talks to this computer did not load. '
-                'Keep ember.exe together with the files it came with, in the '
-                'same folder, and start it again. To look around without the '
-                'hardware, start it with --demo.',
-                style: context.body,
-              ),
-              const SizedBox(height: 16),
-              SelectableText(details, style: context.mono),
-            ],
-          ),
-        ),
-      ),
-    ),
   );
 }

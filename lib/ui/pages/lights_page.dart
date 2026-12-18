@@ -109,11 +109,13 @@ class _LightsPageState extends State<LightsPage> {
           if (state == null)
             const Center(child: ProgressRing())
           else if (state.problem != null)
-            Notice(state.problem!, icon: AppIcons.info)
+            Notice(title: Text(state.problem!), icon: AppIcons.info)
           else if (zones.isEmpty)
             const Notice(
-              'This computer\'s firmware lists no lights that software can '
-              'set.',
+              title: Text(
+                'This computer\'s firmware lists no lights that software can '
+                'set.',
+              ),
               icon: AppIcons.info,
             )
           else ...[

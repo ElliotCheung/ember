@@ -80,7 +80,7 @@ class MonitorPage extends StatelessWidget {
                 unit: r.memoryTotal == null
                     ? null
                     : 'of ${_gb(r.memoryTotal!)} GB',
-                below: Meter(used ?? 0),
+                below: Meter(used ?? 0, height: 6),
               ),
               if (temps != null && temps.cpu > 0)
                 Stat(
@@ -145,7 +145,7 @@ class MonitorPage extends StatelessWidget {
                             width: 48,
                             child: Text(drive.name, style: context.bodyStrong),
                           ),
-                          Expanded(child: Meter(drive.used)),
+                          Expanded(child: Meter(drive.used, height: 6)),
                           const SizedBox(width: 14),
                           SizedBox(
                             width: 170,

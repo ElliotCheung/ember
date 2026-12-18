@@ -273,12 +273,14 @@ class _ScreenPageState extends State<ScreenPage> {
           const SizedBox(height: 12),
           const Notice(
             key: ValueKey('screen-about'),
-            'Ember draws for two of the USB screens sold as Turing Smart '
-            'Screen, the 3.5-inch and the 5.2-inch, and talks to the screen '
-            'itself: no program from the screen\'s maker is needed or used. '
-            'Ember only ever writes to a USB device that names itself as '
-            'one of these screens. This part has been tried against '
-            'pretend screens, not yet a real one.',
+            title: Text(
+              'Ember draws for two of the USB screens sold as Turing Smart '
+              'Screen, the 3.5-inch and the 5.2-inch, and talks to the screen '
+              'itself: no program from the screen\'s maker is needed or used. '
+              'Ember only ever writes to a USB device that names itself as '
+              'one of these screens. This part has been tried against '
+              'pretend screens, not yet a real one.',
+            ),
             icon: AppIcons.info,
           ),
         ],

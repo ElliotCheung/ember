@@ -71,9 +71,11 @@ class _ReportPageState extends State<ReportPage> {
         const Center(child: ProgressRing())
       else if (_text == null)
         const Notice(
-          'Start here on a new computer. The report shows which lights, fan '
-          'modes and power presets the firmware offers, and whether Ember '
-          'can reach them.',
+          title: Text(
+            'Start here on a new computer. The report shows which lights, fan '
+            'modes and power presets the firmware offers, and whether Ember '
+            'can reach them.',
+          ),
           icon: AppIcons.info,
         )
       else

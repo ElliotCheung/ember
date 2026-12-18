@@ -8,6 +8,7 @@ import 'hw/raw.dart';
 import 'screen/control.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/common.dart';
 import 'ui/window_frame.dart';
 import 'version.dart';
 
@@ -70,7 +71,15 @@ class _EmberAppState extends State<EmberApp> {
       ),
       home: widget.startupProblem == null
           ? AppShell(hub: _hub, settings: widget.settings)
-          : StartupProblem(widget.startupProblem!),
+          : StartupProblem(
+              title: 'Ember could not start',
+              text:
+                  'The part of Ember that talks to this computer did not '
+                  'load. Keep ember.exe together with the files it came '
+                  'with, in the same folder, and start it again. To look '
+                  'around without the hardware, start it with --demo.',
+              details: widget.startupProblem,
+            ),
     ),
   );
 }
