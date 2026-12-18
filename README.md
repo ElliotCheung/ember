@@ -323,6 +323,8 @@ $env:EMBER_HW_DLL = 'build\windows\x64\runner\Release\ember_hw.dll'
 
 ## Layout
 
+Work on the interface follows [AGENTS.md](AGENTS.md): build on the shared `paper_clay` package first.
+
 | Path | What is there |
 |---|---|
 | `native/ember_hw.cpp` | The only code that touches Windows hardware interfaces: WMI calls, the driver requests on the list, Windows sensors |
