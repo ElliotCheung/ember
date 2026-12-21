@@ -26,6 +26,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  // Flutter 3.47 draws a Windows app with Impeller unless it is told not to,
+  // and on Windows Impeller still starts and draws slower than Skia, the
+  // renderer before it (flutter/flutter#191860, #191353). So the window is
+  // drawn with Skia. Started with `--impeller` it is drawn with Impeller,
+  // to compare the two on one build; Dart never sees that argument.
+  const auto impeller_argument =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--impeller");
+  const bool impeller = impeller_argument != command_line_arguments.end();
+  if (impeller) command_line_arguments.erase(impeller_argument);
+  project.set_impeller_switch(impeller ? flutter::ImpellerSwitch::Enabled
+                                       : flutter::ImpellerSwitch::Disabled);
+
   // `ember.exe --widget` is the small desktop widget, not the main window.
   const bool widget =
       std::find(command_line_arguments.begin(), command_line_arguments.end(),
