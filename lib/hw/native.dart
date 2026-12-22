@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
 import 'raw.dart';
+import 'worker.dart';
 
 typedef _AbiC = Int32 Function();
 typedef _AbiD = int Function();
@@ -226,15 +226,27 @@ class NativeHw implements RawHw {
   });
 }
 
-/// The real computer. Each task runs in a short-lived isolate, so a slow
-/// firmware call never freezes the window.
+/// The real computer. Every task runs on one worker isolate that opens the
+/// helper once, so a slow firmware call never freezes the window, and a
+/// call that hangs is given up after its time (see [HwWorker]).
 class NativeBackend implements Backend {
+  final _worker = HwWorker(_open);
+
+  static RawHw _open() => NativeHw();
+
+  /// How many worker isolates this run has started: more than one means a
+  /// call was given up.
+  int get workersStarted => _worker.started;
+
   @override
   bool get demo => false;
 
   @override
-  Future<T> run<A, T>(T Function(RawHw hw, A argument) task, A argument) =>
-      Isolate.run(() => task(NativeHw(), argument));
+  Future<T> run<A, T>(
+    T Function(RawHw hw, A argument) task,
+    A argument, {
+    Duration? timeout,
+  }) => _worker.run(task, argument, timeout: timeout);
 
   @override
   bool relaunchElevated(List<String> arguments) {

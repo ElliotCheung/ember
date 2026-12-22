@@ -4,10 +4,12 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../hub.dart';
 import '../../hw/cooling.dart';
+import '../../hw/monitor.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/fan_art.dart';
 import '../widgets/kit.dart';
+import '../widgets/stale_note.dart';
 
 /// Fan behaviour and processor power. Both are a choice between presets
 /// that the firmware itself supplies. The fans can also be held at one
@@ -37,9 +39,48 @@ class CoolingPage extends StatelessWidget {
           ),
         ],
         children: state == null
-            ? const [Center(child: ProgressRing())]
+            ? [
+                // Still reading, or read and got no answer: never a ring
+                // that turns for good.
+                if (hub.coolingProblem == null || hub.busy)
+                  const Center(child: ProgressRing())
+                else
+                  Notice(
+                    key: const ValueKey('cooling-unread'),
+                    title: const Text(
+                      'Ember could not read this computer\'s fans and power.',
+                    ),
+                    content: Text(hub.coolingProblem!),
+                    icon: AppIcons.warning,
+                    tone: ChipTone.warn,
+                    action: Button(
+                      key: const ValueKey('cooling-read-again'),
+                      onPressed: () => unawaited(hub.refresh()),
+                      child: const Text('Read again'),
+                    ),
+                  ),
+              ]
             : [
-                _live(context, state),
+                if (hub.coolingProblem != null) ...[
+                  Notice(
+                    key: const ValueKey('cooling-unread'),
+                    title: const Text(
+                      'Ember could not read the fans and power again. What '
+                      'is below is as it was last read.',
+                    ),
+                    content: Text(hub.coolingProblem!),
+                    icon: AppIcons.warning,
+                    tone: ChipTone.warn,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                StaleNote(hub),
+                // A new reading builds these numbers again, not the page.
+                ValueListenableBuilder<Reading>(
+                  valueListenable: hub.readingNow,
+                  builder: (context, reading, _) =>
+                      _live(context, state, reading),
+                ),
                 ..._fans(context, state),
                 ..._power(context, state),
                 if (state.problems.isNotEmpty) ...[
@@ -58,8 +99,7 @@ class CoolingPage extends StatelessWidget {
     },
   );
 
-  Widget _live(BuildContext context, CoolingState state) {
-    final reading = hub.reading;
+  Widget _live(BuildContext context, CoolingState state, Reading reading) {
     final fans = reading.fans.isNotEmpty ? reading.fans : state.fans;
     final temps = reading.temperatures ?? state.temperatures;
     final level = state.fanLevel;
@@ -134,12 +174,10 @@ class CoolingPage extends StatelessWidget {
         Notice(
           key: const ValueKey('fan-guard'),
           title: Text(
-            guard.problem == null
-                ? 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
-                      'put the fans back on automatic.'
-                : 'Ember read ${guard.celsius} °C at ${_clock(guard.at)} and '
-                      'tried to put the fans back on automatic, but could not: '
-                      '${guard.problem}',
+            '${guard.blind ? 'Ember could no longer read the temperature at '
+                      '${_clock(guard.at)}' : 'Ember read ${guard.celsius} °C at ${_clock(guard.at)}'} '
+            '${guard.problem == null ? 'and put the fans back on automatic.' : 'and tried to put the fans back on automatic, but could '
+                      'not: ${guard.problem}. It tries again at every reading.'}',
           ),
           icon: AppIcons.warning,
           tone: ChipTone.warn,
@@ -330,12 +368,12 @@ class CoolingPage extends StatelessWidget {
     final problem = await hub.chooseFanMode(mode);
     if (!context.mounted) return;
     if (problem != null) {
-      showProblem(context, 'The fan mode did not change', help: problem);
+      showLastingProblem(context, 'The fan mode did not change', help: problem);
     } else if (hub.cooling?.activeMode == mode &&
         hub.cooling?.fixedSpeed == false) {
       showToast(context, 'The fans are on $name');
     } else {
-      showProblem(
+      showLastingProblem(
         context,
         'The fan controller did not take $name',
         help:
@@ -359,7 +397,11 @@ class CoolingPage extends StatelessWidget {
     final problem = await hub.choosePower(profile.name);
     if (!context.mounted) return;
     if (problem != null) {
-      showProblem(context, 'Processor power did not change', help: problem);
+      showLastingProblem(
+        context,
+        'Processor power did not change',
+        help: problem,
+      );
     } else {
       showToast(context, 'Processor power is on ${profile.label}');
     }
@@ -431,7 +473,7 @@ class _FanLevelState extends State<_FanLevel> {
     final problem = await hub.holdFans(percent);
     if (!mounted) return;
     if (problem != null) {
-      showProblem(context, 'The fans are not held', help: problem);
+      showLastingProblem(context, 'The fans are not held', help: problem);
     } else {
       showToast(context, 'The fans are held at $percent %');
     }
@@ -442,7 +484,7 @@ class _FanLevelState extends State<_FanLevel> {
     final problem = await hub.releaseFans();
     if (!mounted) return;
     if (problem != null) {
-      showProblem(context, 'The fans are still held', help: problem);
+      showLastingProblem(context, 'The fans are still held', help: problem);
     } else {
       final mode = hub.cooling?.activeMode;
       showToast(
@@ -551,8 +593,9 @@ class _FanLevelState extends State<_FanLevel> {
           const SizedBox(height: 10),
           Text(
             'While a level is held and Ember is open, Ember goes back to '
-            'automatic if it reads ${Hub.guardCelsius} °C or more. With '
-            'Ember closed, nothing does that.',
+            'automatic if it reads ${Hub.guardCelsius} °C or more, or if it '
+            'can no longer read the temperature. With Ember closed, nothing '
+            'does that.',
             style: context.caption,
           ),
         ],

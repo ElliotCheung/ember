@@ -31,6 +31,17 @@ class HwException implements Exception {
   String toString() => code.isEmpty ? message : '$message ($code)';
 }
 
+/// A call that got no answer in its time. The call itself may still be
+/// stuck in the firmware or the driver; Ember has stopped waiting for it.
+class HwTimeout extends HwException {
+  final Duration after;
+  HwTimeout(this.after)
+    : super(
+        'This computer did not answer within '
+        '${after.inSeconds < 1 ? 1 : after.inSeconds} seconds',
+      );
+}
+
 /// The few things Ember asks of the computer, one blocking call each.
 ///
 /// Two implementations: [NativeHw] talks to the real firmware and driver
@@ -71,7 +82,14 @@ abstract class Backend {
 
   /// Runs [task] with a [RawHw]. [task] must be a top-level or static
   /// function, because the real backend runs it in another isolate.
-  Future<T> run<A, T>(T Function(RawHw hw, A argument) task, A argument);
+  ///
+  /// With a [timeout], throws [HwTimeout] when no answer came in that time,
+  /// so a firmware or driver call that hangs cannot hold up whoever asked.
+  Future<T> run<A, T>(
+    T Function(RawHw hw, A argument) task,
+    A argument, {
+    Duration? timeout,
+  });
 
   /// Starts the app again as administrator. Returns false if Windows or the
   /// person said no.

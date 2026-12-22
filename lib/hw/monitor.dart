@@ -48,6 +48,17 @@ class Reading {
     this.temperatures,
   });
 
+  /// Nothing at all could be read: Windows itself did not answer.
+  bool get empty =>
+      cpuLoad == null &&
+      memoryTotal == null &&
+      uptimeSeconds == null &&
+      drives.isEmpty &&
+      gpus.isEmpty &&
+      zone == null &&
+      fans.isEmpty &&
+      temperatures == null;
+
   /// The warmest temperature in this reading, from whatever could be read:
   /// the controller's own sensors, the graphics card, Windows' thermal
   /// zones. Null when nothing reported one.

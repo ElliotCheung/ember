@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:paper_clay/common.dart';
 
 import '../theme.dart';
@@ -6,6 +7,27 @@ import 'kit.dart';
 
 export 'package:paper_clay/common.dart';
 export 'package:paper_clay/surfaces.dart';
+
+/// A problem that stays at the bottom of the window until it is closed or
+/// the next message takes its place: a change that did not reach the
+/// computer, which is not something to miss by looking away for eight
+/// seconds. (A slip that needs no answer, such as a colour typed wrongly,
+/// is still a `showProblem`, which leaves by itself.)
+///
+/// paper_clay has `showProblem(stays: true)` for this from 0.5.0; until Ember
+/// moves to that tag, this is the same thing built from its `showMessage`.
+void showLastingProblem(
+  BuildContext context,
+  String title, {
+  String? help,
+  String? details,
+}) => showMessage(
+  context,
+  // No clock of its own: a day is longer than a window stays open.
+  duration: const Duration(days: 1),
+  builder: (context, close) =>
+      PlainError(title: title, help: help, details: details, onClose: close),
+);
 
 /// A page: a serif title, one line under it, then its sections, in a
 /// centred column that scrolls.
@@ -184,7 +206,12 @@ class _SparkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SparkPainter old) =>
-      old.values != values || old.line != line || old.max != max;
+      // By what is in the list: a new list with the same numbers draws the
+      // same line, and the same list with a number added does not.
+      !listEquals(old.values, values) ||
+      old.line != line ||
+      old.fill != fill ||
+      old.max != max;
 }
 
 /// Lays children out in equal columns, as many as fit.

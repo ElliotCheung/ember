@@ -104,7 +104,12 @@ class DeskWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: hub,
+    listenable: Listenable.merge([
+      hub,
+      hub.readingNow,
+      hub.loadNow,
+      hub.staleSeconds,
+    ]),
     builder: (context, _) {
       final r = hub.reading;
       final temps = r.temperatures;

@@ -5,6 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../app_settings.dart';
 import '../../hub.dart';
+import '../../hw/monitor.dart';
 import '../../hw/raw.dart';
 import '../../screen/control.dart';
 import '../../screen/link.dart';
@@ -94,7 +95,7 @@ class _ScreenPageState extends State<ScreenPage> {
     } on Object catch (error) {
       if (on) widget.settings.screenOn = false;
       if (mounted) {
-        showProblem(
+        showLastingProblem(
           context,
           on
               ? 'The USB screen could not be started'
@@ -196,18 +197,22 @@ class _ScreenPageState extends State<ScreenPage> {
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(6),
-                        child: PanelPreview(
-                          key: const ValueKey('screen-preview'),
-                          data: PanelData(
-                            host: Platform.localHostname,
-                            now: DateTime.now(),
-                            reading: widget.hub.reading,
-                            load: widget.hub.load,
-                            session: _sessionNow,
-                            addresses: _addresses,
+                        // Only the picture follows the readings.
+                        child: ValueListenableBuilder<Reading>(
+                          valueListenable: widget.hub.readingNow,
+                          builder: (context, reading, _) => PanelPreview(
+                            key: const ValueKey('screen-preview'),
+                            data: PanelData(
+                              host: Platform.localHostname,
+                              now: DateTime.now(),
+                              reading: reading,
+                              load: widget.hub.load,
+                              session: _sessionNow,
+                              addresses: _addresses,
+                            ),
+                            dark: dark,
+                            aspect: _aspect(),
                           ),
-                          dark: dark,
-                          aspect: _aspect(),
                         ),
                       ),
                     ),

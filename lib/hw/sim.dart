@@ -412,11 +412,33 @@ class SimBackend implements Backend {
   @override
   bool get demo => true;
 
+  /// For the tests: a call to a task this answers a future for waits for
+  /// that future before it runs, as a call does that hangs in the firmware.
+  /// With a future that never completes, the call never answers.
+  Future<void>? Function(Function task)? stall;
+
+  /// For the tests: a task that should fail, and what it fails with.
+  Object? Function(Function task)? fault;
+
   @override
   Future<T> run<A, T>(
     T Function(RawHw hw, A argument) task,
-    A argument,
-  ) async => task(hw, argument);
+    A argument, {
+    Duration? timeout,
+  }) {
+    Future<T> answer() async {
+      final wait = stall?.call(task);
+      if (wait != null) await wait;
+      final error = fault?.call(task);
+      if (error != null) throw error;
+      return task(hw, argument);
+    }
+
+    final answered = answer();
+    return timeout == null
+        ? answered
+        : answered.timeout(timeout, onTimeout: () => throw HwTimeout(timeout));
+  }
 
   @override
   bool relaunchElevated(List<String> arguments) {

@@ -55,7 +55,7 @@ class _LightsPageState extends State<LightsPage> {
     if (!mounted) return;
     setState(_draft.clear);
     if (problem != null) {
-      showProblem(context, failure, help: problem);
+      showLastingProblem(context, failure, help: problem);
     } else if (done != null) {
       showToast(context, done);
     }

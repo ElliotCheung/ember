@@ -92,7 +92,7 @@ class _AppShellState extends State<AppShell> {
   void _restartAsAdministrator() {
     if (_hub.restartElevated()) exit(0);
     if (_hub.demo) return;
-    showProblem(
+    showLastingProblem(
       context,
       'Windows did not start Ember as administrator',
       help:
