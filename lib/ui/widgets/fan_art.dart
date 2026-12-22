@@ -504,6 +504,11 @@ class HandSlider extends StatefulWidget {
   final int value, min, max;
   final ValueChanged<int>? onChanged;
 
+  /// Called once when a change is over: the drag ends, the click is let
+  /// go, the key comes up. For work that should not be done at every step
+  /// on the way, such as writing to a file or to the firmware.
+  final ValueChanged<int>? onChangeEnd;
+
   /// Read out by screen readers after the number, such as "percent".
   final String unit;
   const HandSlider({
@@ -512,6 +517,7 @@ class HandSlider extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.onChangeEnd,
     this.unit = '',
   });
 
@@ -558,7 +564,17 @@ class _HandSliderState extends State<HandSlider> {
     final next = value.clamp(widget.min, widget.max);
     if (next == _value) return;
     _value = next;
+    _moved = true;
     widget.onChanged?.call(next);
+  }
+
+  /// Whether the value moved since the last [HandSlider.onChangeEnd].
+  bool _moved = false;
+
+  void _end() {
+    if (!_moved) return;
+    _moved = false;
+    widget.onChangeEnd?.call(_value);
   }
 
   void _at(double x) {
@@ -569,7 +585,9 @@ class _HandSliderState extends State<HandSlider> {
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent || widget.onChanged == null) {
+    if (widget.onChanged == null) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      _end();
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -604,12 +622,25 @@ class _HandSliderState extends State<HandSlider> {
       value: '${widget.value}$unit',
       increasedValue: '${math.min(widget.max, widget.value + 1)}$unit',
       decreasedValue: '${math.max(widget.min, widget.value - 1)}$unit',
-      onIncrease: enabled ? () => _set(_value + 1) : null,
-      onDecrease: enabled ? () => _set(_value - 1) : null,
+      onIncrease: enabled
+          ? () {
+              _set(_value + 1);
+              _end();
+            }
+          : null,
+      onDecrease: enabled
+          ? () {
+              _set(_value - 1);
+              _end();
+            }
+          : null,
       child: Focus(
         focusNode: _node,
         canRequestFocus: enabled,
-        onFocusChange: (focused) => setState(() => _focused = focused),
+        onFocusChange: (focused) {
+          if (!focused) _end();
+          setState(() => _focused = focused);
+        },
         onKeyEvent: _key,
         child: FocusBorder(
           focused: _focused,
@@ -637,6 +668,10 @@ class _HandSliderState extends State<HandSlider> {
                   onHorizontalDragUpdate: enabled
                       ? (d) => _at(d.localPosition.dx)
                       : null,
+                  onTapUp: enabled ? (_) => _end() : null,
+                  onTapCancel: enabled ? _end : null,
+                  onHorizontalDragEnd: enabled ? (_) => _end() : null,
+                  onHorizontalDragCancel: enabled ? _end : null,
                   child: Opacity(
                     opacity: enabled ? 1 : .5,
                     child: SizedBox(

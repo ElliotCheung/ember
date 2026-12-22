@@ -48,7 +48,7 @@ class _ScreenPageState extends State<ScreenPage> {
   @override
   void initState() {
     super.initState();
-    _status = _control.status();
+    unawaited(_look());
     unawaited(reviveScreen(widget.settings, _control).then((_) => _look()));
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _look());
     unawaited(_surroundings());
@@ -60,10 +60,28 @@ class _ScreenPageState extends State<ScreenPage> {
     super.dispose();
   }
 
-  void _look() {
-    final next = _control.status();
-    if (mounted) setState(() => _status = next);
+  bool _looking = false;
+
+  /// Asks how the screen program is doing. Nothing here waits for the
+  /// disk on the window's thread, and a slow answer is not asked for
+  /// twice.
+  Future<void> _look() async {
+    if (_looking) return;
+    _looking = true;
+    ScreenStatus? next;
+    try {
+      next = await _control.status();
+    } on Object {
+      next = null;
+    } finally {
+      _looking = false;
+    }
+    if (mounted && next != _status) setState(() => _status = next);
   }
+
+  /// The brightness while the slider is being moved: shown at once, saved
+  /// (and so sent to the screen) when the hand lets go.
+  int? _brightness;
 
   /// What the preview needs beyond the monitor's numbers.
   Future<void> _surroundings() async {
@@ -106,7 +124,7 @@ class _ScreenPageState extends State<ScreenPage> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
-        _look();
+        unawaited(_look());
       }
     }
   }
@@ -247,16 +265,20 @@ class _ScreenPageState extends State<ScreenPage> {
                 ),
                 SettingRow(
                   title: 'Brightness',
-                  description: '${settings.screenBrightness} %',
+                  description: '${_brightness ?? settings.screenBrightness} %',
                   control: SizedBox(
                     width: 240,
                     child: HandSlider(
                       key: const ValueKey('screen-brightness'),
-                      value: settings.screenBrightness,
+                      value: _brightness ?? settings.screenBrightness,
                       min: 10,
                       max: 100,
                       unit: 'percent',
-                      onChanged: (value) => settings.screenBrightness = value,
+                      onChanged: (value) => setState(() => _brightness = value),
+                      onChangeEnd: (value) {
+                        settings.screenBrightness = value;
+                        setState(() => _brightness = null);
+                      },
                     ),
                   ),
                 ),

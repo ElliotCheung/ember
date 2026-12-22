@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import '../app_settings.dart';
 import '../hw/raw.dart';
 import '../launch.dart';
@@ -15,8 +17,9 @@ abstract class ScreenControl {
   /// setting is off.
   Future<void> stop();
 
-  /// The screen program's last word, null when it is not running.
-  ScreenStatus? status();
+  /// The screen program's last word, null when it is not running. Read
+  /// off the window's thread: the window asks every two seconds.
+  Future<ScreenStatus?> status();
 }
 
 /// The real thing: one value under this person's own `Run` key, and a
@@ -24,19 +27,21 @@ abstract class ScreenControl {
 class RealScreenControl implements ScreenControl {
   @override
   Future<void> start() async {
-    nativeScreenStartup(1);
+    // The registry is asked from another isolate: the window does not wait
+    // on Windows.
+    await Isolate.run(() => nativeScreenStartup(1));
     await launchEmber(['--screen']);
   }
 
   @override
   Future<void> stop() async {
-    nativeScreenStartup(2);
+    await Isolate.run(() => nativeScreenStartup(2));
   }
 
   @override
-  ScreenStatus? status() {
+  Future<ScreenStatus?> status() async {
     final path = screenStatusPath;
-    return path == null ? null : readScreenStatus(path);
+    return path == null ? null : readScreenStatusLater(path);
   }
 }
 
@@ -59,7 +64,7 @@ class PretendScreenControl implements ScreenControl {
   }
 
   @override
-  ScreenStatus? status() => running
+  Future<ScreenStatus?> status() async => running
       ? const ScreenStatus(
           ScreenState.showing,
           port: 'COM7',
@@ -76,7 +81,7 @@ ScreenControl Function(Backend backend) screenControlFor = (backend) =>
 /// update of Ember, which closes it: starts it again. A failure is left for
 /// the USB screen page to tell, where the switch is.
 Future<void> reviveScreen(AppSettings settings, ScreenControl control) async {
-  if (!settings.screenOn || control.status() != null) return;
+  if (!settings.screenOn || await control.status() != null) return;
   try {
     await control.start();
   } on Object {

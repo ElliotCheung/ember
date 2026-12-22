@@ -74,15 +74,33 @@ ScreenStatus? readScreenStatus(
   DateTime? now,
 }) {
   try {
-    final json = jsonDecode(File(path).readAsStringSync());
-    if (json is! Map) return null;
-    final at = DateTime.tryParse('${json['at']}');
-    if (at == null) return null;
-    if ((now ?? DateTime.now()).difference(at).abs() > fresh) return null;
-    return ScreenStatus.fromJson(json);
+    return _status(File(path).readAsStringSync(), fresh, now);
   } on Object {
     return null;
   }
+}
+
+/// [readScreenStatus] without making the caller wait for the disk: what
+/// the window uses.
+Future<ScreenStatus?> readScreenStatusLater(
+  String path, {
+  Duration fresh = const Duration(seconds: 15),
+  DateTime? now,
+}) async {
+  try {
+    return _status(await File(path).readAsString(), fresh, now);
+  } on Object {
+    return null;
+  }
+}
+
+ScreenStatus? _status(String text, Duration fresh, DateTime? now) {
+  final json = jsonDecode(text);
+  if (json is! Map) return null;
+  final at = DateTime.tryParse('${json['at']}');
+  if (at == null) return null;
+  if ((now ?? DateTime.now()).difference(at).abs() > fresh) return null;
+  return ScreenStatus.fromJson(json);
 }
 
 /// The part of Ember that keeps the USB screen showing this computer's

@@ -3,12 +3,14 @@
 // stopped, and controls that come back.
 import 'dart:async';
 
+import 'package:ember/app_settings.dart';
 import 'package:ember/hub.dart';
 import 'package:ember/hw/cooling.dart';
 import 'package:ember/hw/monitor.dart';
 import 'package:ember/hw/sim.dart';
 import 'package:ember/ui/widgets/common.dart';
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -36,6 +38,51 @@ void main() {
     expect(painter().shouldRepaint(first), isTrue);
     await show(<double>[1, 2, 3, 4]);
     expect(painter().shouldRepaint(first), isTrue);
+  });
+
+  testWidgets('usb screen: brightness follows the hand and is saved once, '
+      'when it lets go', (tester) async {
+    final settings = AppSettings.memory();
+    var saved = 0;
+    settings.addListener(() => saved++);
+    await start(tester, size: const Size(1280, 1100), settings: settings);
+    await go(tester, 'screen');
+    final slider = find.byKey(const ValueKey('screen-brightness'));
+    await tester.ensureVisible(slider);
+    await tester.pump();
+    expect(find.text('60 %'), findsOneWidget);
+
+    final box = tester.getRect(slider);
+    final hand = await tester.startGesture(
+      box.centerLeft + const Offset(20, 0),
+    );
+    for (var i = 1; i <= 8; i++) {
+      await hand.moveBy(const Offset(20, 0));
+      await tester.pump();
+    }
+    // The number moved with the hand; nothing has been saved yet.
+    expect(find.text('60 %'), findsNothing);
+    expect(saved, 0);
+    expect(settings.screenBrightness, 60);
+
+    await hand.up();
+    await tester.pump();
+    expect(saved, 1);
+    expect(settings.screenBrightness, isNot(60));
+    expect(find.text('${settings.screenBrightness} %'), findsOneWidget);
+
+    // The keys do the same: saved when the key comes up.
+    final before = settings.screenBrightness;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(saved, 1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(saved, 2);
+    expect(settings.screenBrightness, before + 3);
+    await finish(tester);
   });
 
   testWidgets('fans and power that do not answer: the page says so and '
