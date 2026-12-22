@@ -424,12 +424,7 @@ LedState readLeds(RawHw hw, IndicatorCoding? known) {
         version = answer[1] | (answer[2] << 8);
       }
     }
-    return LedState(
-      link: link,
-      zones: zones,
-      version: version,
-      coding: coding,
-    );
+    return LedState(link: link, zones: zones, version: version, coding: coding);
   } on HwException catch (error) {
     return LedState(link: link, problem: error.toString());
   }

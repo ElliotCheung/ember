@@ -101,10 +101,7 @@ void main() {
     });
 
     test('reads a firmware that answers with bits', () {
-      final state = readLeds(
-        SimHw(indicatorCoding: IndicatorCoding.bit),
-        null,
-      );
+      final state = readLeds(SimHw(indicatorCoding: IndicatorCoding.bit), null);
       expect(state.coding, IndicatorCoding.bit);
       expect(state.codingProven, isTrue);
       expect(state.zones.map((z) => z.rawIndicator), [1, 1, 2, 4, 32]);
@@ -208,12 +205,7 @@ void main() {
       final hw = SimHw(deafLights: true);
       final state = readLeds(hw, null);
       expect(
-        () => setIndicator(hw, (
-          state.link,
-          0,
-          Indicator.drive,
-          state.coding,
-        )),
+        () => setIndicator(hw, (state.link, 0, Indicator.drive, state.coding)),
         throwsA(
           isA<HwException>().having(
             (e) => e.toString(),
@@ -282,10 +274,7 @@ void main() {
         final link = readLeds(hw, null).link;
         final state = allOff(hw, (link, null));
         expect(state.coding, coding);
-        expect(
-          state.zones.every((z) => z.indicator == Indicator.off),
-          isTrue,
-        );
+        expect(state.zones.every((z) => z.indicator == Indicator.off), isTrue);
         expect(hw.saved, isFalse);
         saveLeds(hw, link);
         expect(hw.saved, isTrue);
