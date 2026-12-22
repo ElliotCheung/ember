@@ -46,6 +46,8 @@ class PageFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
+    // How far the page was scrolled is kept for when it is come back to.
+    key: PageStorageKey<String>('page-$title'),
     padding: const EdgeInsets.fromLTRB(
       Metrics.pageGutter,
       28,
@@ -58,26 +60,42 @@ class PageFrame extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            LayoutBuilder(
+              builder: (context, box) {
+                final heading = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: context.serif(28)),
+                    if (lead != null) ...[
+                      const SizedBox(height: 4),
+                      Text(lead!, style: context.bodySecondary),
+                    ],
+                  ],
+                );
+                // Beside the title while there is room for both. In a
+                // narrow window, or with the text set large, under it.
+                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                if (actions.isEmpty || box.maxWidth >= 620 * scale) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(title, style: context.serif(28)),
-                      if (lead != null) ...[
-                        const SizedBox(height: 4),
-                        Text(lead!, style: context.bodySecondary),
+                      Expanded(child: heading),
+                      for (final action in actions) ...[
+                        const SizedBox(width: 8),
+                        action,
                       ],
                     ],
-                  ),
-                ),
-                for (final action in actions) ...[
-                  const SizedBox(width: 8),
-                  action,
-                ],
-              ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    heading,
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: actions),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 24),
             ...children,
@@ -127,15 +145,18 @@ class Stat extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
+        // Number and unit side by side, and on two lines when the text is
+        // set too large for one.
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 4,
           children: [
             Text(value, style: context.serif(26)),
-            if (unit != null) ...[
-              const SizedBox(width: 4),
-              Text(unit!, style: context.bodySecondary),
-            ],
+            if (unit != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(unit!, style: context.bodySecondary),
+              ),
           ],
         ),
         if (note != null) ...[
@@ -223,6 +244,9 @@ class TileGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       const gap = 12.0;
+      // Larger text needs wider tiles, so fewer of them fit a row.
+      final minWidth =
+          this.minWidth * MediaQuery.textScalerOf(context).scale(14) / 14;
       final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(
         1,
         children.isEmpty ? 1 : children.length,

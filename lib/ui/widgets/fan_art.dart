@@ -463,15 +463,18 @@ class PictureStat extends StatelessWidget {
                 style: context.caption,
               ),
               const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+              // Number and unit on one baseline, and on two lines when
+              // the text is set too large for one.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.end,
+                spacing: 4,
                 children: [
                   Text(value, style: context.serif(26)),
-                  if (unit != null) ...[
-                    const SizedBox(width: 4),
-                    Text(unit!, style: context.bodySecondary),
-                  ],
+                  if (unit != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(unit!, style: context.bodySecondary),
+                    ),
                 ],
               ),
               if (note != null) ...[

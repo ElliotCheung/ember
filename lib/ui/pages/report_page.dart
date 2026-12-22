@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../hub.dart';
 import '../art_ink.dart';
+import '../page_memory.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
@@ -12,14 +13,18 @@ import '../widgets/kit.dart';
 /// what Ember expects.
 class ReportPage extends StatefulWidget {
   final Hub hub;
-  const ReportPage({super.key, required this.hub});
+
+  /// Where the report is kept while another page is open.
+  final PageMemory? memory;
+  const ReportPage({super.key, required this.hub, this.memory});
 
   @override
   State<ReportPage> createState() => _ReportPageState();
 }
 
 class _ReportPageState extends State<ReportPage> {
-  String? _text;
+  late final PageMemory _memory = widget.memory ?? PageMemory();
+  String? get _text => _memory.report;
   bool _reading = false;
 
   Future<void> _read() async {
@@ -30,12 +35,9 @@ class _ReportPageState extends State<ReportPage> {
     } on Object catch (error) {
       text = 'The report could not be made: $error';
     }
-    if (mounted) {
-      setState(() {
-        _text = text;
-        _reading = false;
-      });
-    }
+    // Kept even when the page was left meanwhile: it is there on return.
+    _memory.report = text;
+    if (mounted) setState(() => _reading = false);
   }
 
   @override

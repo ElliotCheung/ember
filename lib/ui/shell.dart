@@ -8,6 +8,7 @@ import '../app_settings.dart';
 import '../hub.dart';
 import '../version.dart';
 import 'art_ink.dart';
+import 'page_memory.dart';
 import 'pages/cooling_page.dart';
 import 'pages/lights_page.dart';
 import 'pages/monitor_page.dart';
@@ -26,6 +27,14 @@ String _pageName(ShellPage page) => switch (page) {
   ShellPage.screen => 'USB screen',
   ShellPage.report => 'Hardware report',
 };
+
+const _pageKeys = [
+  (ShellPage.cooling, LogicalKeyboardKey.digit1),
+  (ShellPage.lights, LogicalKeyboardKey.digit2),
+  (ShellPage.monitor, LogicalKeyboardKey.digit3),
+  (ShellPage.screen, LogicalKeyboardKey.digit4),
+  (ShellPage.report, LogicalKeyboardKey.digit5),
+];
 
 IconData _pageIcon(ShellPage page) => switch (page) {
   ShellPage.cooling => AppIcons.cooling,
@@ -47,6 +56,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   ShellPage _page = ShellPage.cooling;
+  final _memory = PageMemory();
 
   /// The sidebar beside the page in a wide window, and over it in a narrow
   /// one.
@@ -167,6 +177,7 @@ class _AppShellState extends State<AppShell> {
           group: 'Go to',
           icon: _pageIcon(page),
           label: _pageName(page),
+          detail: 'Ctrl ${page.index + 1}',
           keywords: switch (page) {
             ShellPage.cooling => 'fan fans power processor quiet cool watts',
             ShellPage.lights => 'led light colour color skull brightness',
@@ -227,6 +238,9 @@ class _AppShellState extends State<AppShell> {
             toggleSidebar,
         const SingleActivator(LogicalKeyboardKey.comma, control: true):
             _openSettings,
+        // Ctrl+1 to Ctrl+5: the pages, in the sidebar's order.
+        for (final (page, key) in _pageKeys)
+          SingleActivator(key, control: true): () => _go(page),
         if (overlay)
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               setState(() => _sidebarOverlay = false),
@@ -253,13 +267,19 @@ class _AppShellState extends State<AppShell> {
                         Expanded(
                           child: switch (_page) {
                             ShellPage.cooling => CoolingPage(hub: _hub),
-                            ShellPage.lights => LightsPage(hub: _hub),
+                            ShellPage.lights => LightsPage(
+                              hub: _hub,
+                              memory: _memory,
+                            ),
                             ShellPage.monitor => MonitorPage(hub: _hub),
                             ShellPage.screen => ScreenPage(
                               hub: _hub,
                               settings: widget.settings,
                             ),
-                            ShellPage.report => ReportPage(hub: _hub),
+                            ShellPage.report => ReportPage(
+                              hub: _hub,
+                              memory: _memory,
+                            ),
                           },
                         ),
                       ],
@@ -388,6 +408,7 @@ class _AppShellState extends State<AppShell> {
           key: ValueKey('side-${page.name}'),
           icon: _pageIcon(page),
           selected: _page == page,
+          tooltip: '${_pageName(page)} (Ctrl+${page.index + 1})',
           onPressed: () => _go(page),
         ),
     ],

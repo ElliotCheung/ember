@@ -95,6 +95,11 @@ String _thousands(int n) {
 class DeskWidget extends StatelessWidget {
   final Hub hub;
   final VoidCallback onDrag, onOpen, onClose;
+
+  /// The largest the widget's text gets, whatever Windows asks for. Its
+  /// window is filled at the usual size, so until that window can be made
+  /// larger the text here does not grow at all; the main window's does.
+  static const maxTextScale = 1.0;
   const DeskWidget({
     super.key,
     required this.hub,
@@ -135,102 +140,111 @@ class DeskWidget extends StatelessWidget {
           ),
         if (fan != null) ('Fan', '${_thousands(fan.rpm)} rpm'),
       ];
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (_) => onDrag(),
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.card,
-            border: Border.all(color: context.stroke),
-          ),
-          padding: const EdgeInsets.fromLTRB(14, 8, 8, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Image.asset('images/mark.png', width: 16, height: 16),
-                  const SizedBox(width: 7),
-                  Text('Ember', style: context.serif(14)),
-                  if (hub.demo) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'pretend NUC',
-                        style: context.caption,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.fade,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  const Spacer(),
-                  _Corner(
-                    key: const ValueKey('widget-open'),
-                    icon: AppIcons.window,
-                    tip: 'Open Ember',
-                    onPressed: onOpen,
-                  ),
-                  _Corner(
-                    key: const ValueKey('widget-close'),
-                    icon: AppIcons.close,
-                    tip: 'Close the widget',
-                    onPressed: onClose,
-                  ),
-                ],
+      // The widget's window is one small fixed size: see [maxTextScale].
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(
+          textScaler: media.textScaler.clamp(maxScaleFactor: maxTextScale),
+        ),
+        child: Builder(
+          builder: (context) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (_) => onDrag(),
+            child: Container(
+              decoration: BoxDecoration(
+                color: context.card,
+                border: Border.all(color: context.stroke),
               ),
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    SizedBox(
-                      width: 92,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Processor', style: context.caption),
-                          Text.rich(
-                            key: const ValueKey('widget-load'),
-                            TextSpan(
-                              text: r.cpuLoad == null
-                                  ? '–'
-                                  : r.cpuLoad!.toStringAsFixed(0),
-                              style: context.serif(30),
-                              children: [
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Image.asset('images/mark.png', width: 16, height: 16),
+                      const SizedBox(width: 7),
+                      Text('Ember', style: context.serif(14)),
+                      if (hub.demo) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'pretend NUC',
+                            style: context.caption,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.fade,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      const Spacer(),
+                      _Corner(
+                        key: const ValueKey('widget-open'),
+                        icon: AppIcons.window,
+                        tip: 'Open Ember',
+                        onPressed: onOpen,
+                      ),
+                      _Corner(
+                        key: const ValueKey('widget-close'),
+                        icon: AppIcons.close,
+                        tip: 'Close the widget',
+                        onPressed: onClose,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        SizedBox(
+                          width: 92,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Processor', style: context.caption),
+                              Text.rich(
+                                key: const ValueKey('widget-load'),
                                 TextSpan(
-                                  text: ' %',
-                                  style: context.bodySecondary,
+                                  text: r.cpuLoad == null
+                                      ? '–'
+                                      : r.cpuLoad!.toStringAsFixed(0),
+                                  style: context.serif(30),
+                                  children: [
+                                    TextSpan(
+                                      text: ' %',
+                                      style: context.bodySecondary,
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(child: Sparkline(hub.load)),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  for (var i = 0; i < facts.length; i += 2)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, right: 6),
+                      child: Row(
+                        children: [
+                          Expanded(child: _Fact(facts[i])),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: i + 1 < facts.length
+                                ? _Fact(facts[i + 1])
+                                : const SizedBox.shrink(),
                           ),
                         ],
                       ),
                     ),
-                    Expanded(child: Sparkline(hub.load)),
-                  ],
-                ),
+                ],
               ),
-              const Spacer(),
-              for (var i = 0; i < facts.length; i += 2)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, right: 6),
-                  child: Row(
-                    children: [
-                      Expanded(child: _Fact(facts[i])),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: i + 1 < facts.length
-                            ? _Fact(facts[i + 1])
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       );

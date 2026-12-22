@@ -3,6 +3,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import '../../hub.dart';
 import '../../hw/leds.dart';
 import '../art_ink.dart';
+import '../page_memory.dart';
 import '../theme.dart';
 import '../widgets/case_picture.dart';
 import '../widgets/common.dart';
@@ -26,15 +27,21 @@ const _swatches = <(String, int)>[
 /// looks. Every change goes to the firmware at once and is read back.
 class LightsPage extends StatefulWidget {
   final Hub hub;
-  const LightsPage({super.key, required this.hub});
+
+  /// Where the picked light is kept while another page is open.
+  final PageMemory? memory;
+  const LightsPage({super.key, required this.hub, this.memory});
 
   @override
   State<LightsPage> createState() => _LightsPageState();
 }
 
 class _LightsPageState extends State<LightsPage> {
-  int? _selected;
-  String _group = '';
+  late final PageMemory _memory = widget.memory ?? PageMemory();
+  int? get _selected => _memory.light;
+  set _selected(int? value) => _memory.light = value;
+  String get _group => _memory.lightGroup;
+  set _group(String value) => _memory.lightGroup = value;
 
   /// Slider values while they are being dragged, by firmware number.
   final _draft = <int, int>{};
