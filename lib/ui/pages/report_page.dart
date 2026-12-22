@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../hub.dart';
+import '../art_ink.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/kit.dart';
@@ -83,7 +84,7 @@ class _ReportPageState extends State<ReportPage> {
           child: SelectableText(
             _text!,
             key: const ValueKey('report-text'),
-            style: context.mono.copyWith(fontSize: 12.5, height: 1.45),
+            style: context.reportText,
           ),
         ),
     ],

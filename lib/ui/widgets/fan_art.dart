@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../art_ink.dart';
 import '../hand.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -14,8 +15,7 @@ import 'kit.dart';
 /// them are drawn the way the app's mark is, by a seeded [Hand]: an ink line
 /// that wavers a little, over colour that sits slightly off it.
 
-Color _ink(BuildContext context) =>
-    context.dark ? const Color(0xFFF3F1EA) : const Color(0xFF1F1E1B);
+Color _ink(BuildContext context) => ArtInk.of(context);
 
 Offset _polar(double radius, double angle) =>
     Offset(50 + radius * math.cos(angle), 50 + radius * math.sin(angle));
@@ -181,11 +181,7 @@ class _FanSketchState extends State<FanSketch>
       _ticker.stop();
     }
     final ink = _ink(context);
-    final blade = widget.held
-        ? context.accent
-        : context.dark
-        ? const Color(0xFFD8CDB8)
-        : const Color(0xFFE9DFCB);
+    final blade = widget.held ? context.accent : ArtInk.blade(context);
     final accent = context.accent;
     final dark = context.dark;
     return Semantics(
@@ -328,7 +324,7 @@ class ThermoSketch extends StatelessWidget {
         ? context.bad
         : celsius >= 65
         ? context.accent
-        : const Color(0xFFE3B657);
+        : ArtInk.mild;
     return Semantics(
       label: 'Thermometer',
       child: SizedBox(
@@ -354,10 +350,7 @@ class _ThermoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final art = _ThermoArt.instance;
     canvas.scale(size.height / 100);
-    canvas.drawPath(
-      art.glass,
-      Paint()..color = dark ? const Color(0x24F3F1EA) : const Color(0xFFF1EADB),
-    );
+    canvas.drawPath(art.glass, Paint()..color = ArtInk.glass(dark: dark));
     canvas.drawPath(_ThermoArt.mercury(celsius), Paint()..color = fill);
     canvas.drawPath(art.ink, Paint()..color = ink);
     canvas.drawPath(art.ticks, Paint()..color = ink);

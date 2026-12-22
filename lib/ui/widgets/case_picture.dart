@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../hw/leds.dart';
+import '../art_ink.dart';
 import '../hand.dart';
 import '../theme.dart';
 
@@ -43,14 +44,14 @@ class CasePicture extends StatefulWidget {
 Color? litColor(LedZone zone, Color single) {
   if (!zone.lit) return null;
   final rgb = zone.rgb;
-  if (rgb != null) return Color(0xFF000000 | rgb);
+  if (rgb != null) return ArtInk.led(rgb);
   final dual = zone.first(ItemKind.dualColor);
   if (dual != null) {
     return dual == 0
-        ? const Color(0xFF2E7DFF)
+        ? ArtInk.ledBlue
         : zone.color == ColorKind.blueWhite
-        ? const Color(0xFFFFFFFF)
-        : const Color(0xFFFFB000);
+        ? ArtInk.ledWhite
+        : ArtInk.ledAmber;
   }
   return single;
 }
@@ -106,7 +107,7 @@ class _CasePictureState extends State<CasePicture>
       _clock.value = null;
     }
     final dark = context.dark;
-    final ink = dark ? const Color(0xFFF3F1EA) : const Color(0xFF1F1E1B);
+    final ink = ArtInk.of(context);
     final types = {for (final zone in zones) zone.type};
     return LayoutBuilder(
       builder: (context, box) {

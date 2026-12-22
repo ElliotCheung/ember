@@ -8,6 +8,7 @@ import '../hub.dart';
 import '../hw/raw.dart';
 import '../launch.dart';
 import '../version.dart';
+import 'art_ink.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/kit.dart';
@@ -260,7 +261,7 @@ class _Fact extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: math.max(0, box.maxWidth - 6)),
           child: Text(
             fact.$2,
-            style: context.bodyStrong.copyWith(fontSize: 13),
+            style: context.factValue,
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.fade,

@@ -2,9 +2,11 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../hub.dart';
 import '../../hw/leds.dart';
+import '../art_ink.dart';
 import '../theme.dart';
 import '../widgets/case_picture.dart';
 import '../widgets/common.dart';
+import '../widgets/fan_art.dart';
 import '../widgets/kit.dart';
 
 const _swatches = <(String, int)>[
@@ -35,7 +37,7 @@ class _LightsPageState extends State<LightsPage> {
   String _group = '';
 
   /// Slider values while they are being dragged, by firmware number.
-  final _draft = <int, double>{};
+  final _draft = <int, int>{};
   final _hex = TextEditingController();
 
   Hub get _hub => widget.hub;
@@ -328,7 +330,7 @@ class _LightsPageState extends State<LightsPage> {
   ) {
     final (low, high) = itemRange(item.kind);
     final stored = (zone.values[item.index] ?? low).clamp(low, high);
-    final value = _draft[item.index] ?? stored.toDouble();
+    final value = _draft[item.index] ?? stored;
     return SettingRow(
       title: title,
       description: description,
@@ -337,17 +339,18 @@ class _LightsPageState extends State<LightsPage> {
         child: Row(
           children: [
             Expanded(
-              child: Slider(
+              // The one slider Ember has, as on Cooling and USB screen:
+              // it moves with the hand and writes when the hand lets go.
+              child: HandSlider(
                 key: ValueKey('light-item-${item.index}'),
-                min: low.toDouble(),
-                max: high.toDouble(),
-                divisions: high - low,
+                min: low,
+                max: high,
                 value: value,
+                unit: title == 'Brightness' ? 'percent' : '',
                 onChanged: _hub.busy
                     ? null
                     : (v) => setState(() => _draft[item.index] = v),
-                onChangeEnd: (v) {
-                  final next = v.round();
+                onChangeEnd: (next) {
                   if (next == stored) {
                     setState(() => _draft.remove(item.index));
                   } else {
@@ -359,7 +362,7 @@ class _LightsPageState extends State<LightsPage> {
             SizedBox(
               width: 44,
               child: Text(
-                label(value.round()),
+                label(value),
                 textAlign: TextAlign.end,
                 style: context.bodySecondary,
               ),
@@ -440,7 +443,7 @@ class _LightsPageState extends State<LightsPage> {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: Color(0xFF000000 | rgb),
+                        color: ArtInk.led(rgb),
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: rgb == now ? context.accent : context.stroke,

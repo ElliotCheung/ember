@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../app_settings.dart';
 import '../hub.dart';
 import '../version.dart';
+import 'art_ink.dart';
 import 'pages/cooling_page.dart';
 import 'pages/lights_page.dart';
 import 'pages/monitor_page.dart';
@@ -272,7 +273,7 @@ class _AppShellState extends State<AppShell> {
               Positioned.fill(
                 child: GestureDetector(
                   onTap: () => setState(() => _sidebarOverlay = false),
-                  child: const ColoredBox(color: Color(0x00000000)),
+                  child: const ColoredBox(color: ArtInk.clear),
                 ),
               ),
               Positioned(
@@ -413,7 +414,7 @@ class _AppShellState extends State<AppShell> {
       ),
       boxShadow: [
         BoxShadow(
-          color: Color(context.dark ? 0x66000000 : 0x24000000),
+          color: ArtInk.paneShadow(dark: context.dark),
           blurRadius: 32,
           offset: const Offset(0, 8),
         ),
