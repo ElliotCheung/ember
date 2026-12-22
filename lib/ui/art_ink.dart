@@ -1,5 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
+import 'package:paper_clay/tokens.dart';
+
 import 'theme.dart';
 
 /// The few colours and sizes that are Ember's own, in one place.
@@ -34,20 +36,17 @@ abstract final class ArtInk {
   /// A colour the firmware gives as red, green and blue.
   static Color led(int rgb) => Color(0xFF000000 | rgb);
 
-  /// Nothing at all: a surface that only takes clicks.
-  static const clear = Color(0x00000000);
-
   /// The shadow under the sidebar when it lies over the page.
   static Color paneShadow({required bool dark}) =>
       dark ? const Color(0x66000000) : const Color(0x24000000);
 }
 
-/// Text sizes paper_clay 0.4.1 has no style for. paper_clay 0.5.0 names
-/// the first (`context.small`); when Ember moves to that tag, use it and
-/// drop this.
+/// Text styles that are Ember's own, each built on the nearest one
+/// paper_clay has.
 extension EmberType on BuildContext {
-  /// A number in the desktop widget's facts: strong, a size under body.
-  TextStyle get factValue => bodyStrong.copyWith(fontSize: 13);
+  /// A number in the desktop widget's facts: paper_clay's `small`, a size
+  /// under body, in the weight of `bodyStrong`.
+  TextStyle get factValue => small.copyWith(fontWeight: bodyStrong.fontWeight);
 
   /// The hardware report: mono, set a little tighter than `mono` so a
   /// firmware answer fits a line.

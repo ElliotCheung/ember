@@ -14,20 +14,14 @@ export 'package:paper_clay/surfaces.dart';
 /// seconds. (A slip that needs no answer, such as a colour typed wrongly,
 /// is still a `showProblem`, which leaves by itself.)
 ///
-/// paper_clay has `showProblem(stays: true)` for this from 0.5.0; until Ember
-/// moves to that tag, this is the same thing built from its `showMessage`.
+/// This is paper_clay's `showProblem` with `stays`, under a name that
+/// says at each call which kind of problem it is.
 void showLastingProblem(
   BuildContext context,
   String title, {
   String? help,
   String? details,
-}) => showMessage(
-  context,
-  // No clock of its own: a day is longer than a window stays open.
-  duration: const Duration(days: 1),
-  builder: (context, close) =>
-      PlainError(title: title, help: help, details: details, onClose: close),
-);
+}) => showProblem(context, title, help: help, details: details, stays: true);
 
 /// A page: a serif title, one line under it, then its sections, in a
 /// centred column that scrolls.

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:paper_clay/tokens.dart';
 
 import '../app_settings.dart';
 import '../hub.dart';
@@ -293,7 +294,7 @@ class _AppShellState extends State<AppShell> {
               Positioned.fill(
                 child: GestureDetector(
                   onTap: () => setState(() => _sidebarOverlay = false),
-                  child: const ColoredBox(color: ArtInk.clear),
+                  child: const ColoredBox(color: noColor),
                 ),
               ),
               Positioned(
