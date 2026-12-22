@@ -32,6 +32,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+# What tool/installer.ps1 writes
+/dist/
 
 # Symbolication related
 app.*.symbols

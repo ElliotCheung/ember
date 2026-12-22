@@ -124,14 +124,12 @@ jobs:
           retention-days: 30
       - name: Build the installer
         run: |
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 is not on this machine.' }
+          # The same script a person uses: tool/installer.ps1.
           $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)').Matches[0].Groups[1].Value
           $out = Join-Path $PWD 'dist\setup'
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$((Resolve-Path dist/Ember).Path)" "/DOutputDir=$out" installer\ember.iss
-          if ($LASTEXITCODE -ne 0) { throw 'The installer did not compile.' }
+          ./tool/installer.ps1 -Version $version -Source dist/Ember -OutputDir $out
           $setup = Get-Item (Join-Path $out "Ember-$version-setup.exe")
-          Write-Output "$($setup.Name): $([math]::Round($setup.Length / 1MB, 1)) MB, SHA-256 $((Get-FileHash $setup.FullName -Algorithm SHA256).Hash)"
+          Write-Output "$($setup.Name): $([math]::Round($setup.Length / 1MB, 1)) MB"
           "EMBER_SETUP=$($setup.FullName)" >> $env:GITHUB_ENV
           "EMBER_VERSION=$version" >> $env:GITHUB_ENV
       - name: Install, start and uninstall with the installer

@@ -115,8 +115,12 @@ the computer gets. For that reason:
 - While a level is held and Ember's window is open, Ember keeps reading the
   temperatures, on any page. When the warmest one it can read is 90 °C or
   more on two readings in a row, it hands the fans back to the firmware's
-  curve and says so. **With Ember closed, nothing does that.** The desktop
-  widget does not do it either.
+  curve and says so. It does the same when it could read a temperature and
+  then cannot for three readings in a row (a driver that stopped answering):
+  Ember does not hold fans it cannot watch. It does not wait for another
+  change to finish first, and if handing back fails it tries again at every
+  reading. **With Ember closed, nothing does that.** The desktop widget does
+  not do it either.
 - *Back to automatic*, or choosing a fan mode, lets go of the level.
 - A restart should return the fans to the BIOS setting, as it does for a fan
   mode. That has not been checked for a held level.
@@ -316,19 +320,32 @@ and PowerShell 7.
 
 ```powershell
 ./tool/bootstrap_flutter.ps1          # pinned Flutter into %LOCALAPPDATA%\EmberDev
-$flutter = "$env:LOCALAPPDATA\EmberDev\flutter\bin\flutter.bat"
-& $flutter pub get
-& $flutter analyze
-& $flutter test
-& $flutter build windows --release    # build\windows\x64\runner\Release
+./tool/build.ps1                      # format check, analyze, tests, release build
 ```
+
+`tool/build.ps1` leaves the app in `build\windows\x64\runner\Release`. It
+stops at the first step that fails. `-SkipTests` leaves the tests out (the
+format check and the analysis still run), and `-Flutter <flutter.bat>` names
+another SDK than the pinned one. The tests run against a pretend NUC and
+pretend screens: building touches no firmware, fan or light.
 
 To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-installed:
+installed (`winget install JRSoftware.InnoSetup`):
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.2 installer\ember.iss   # dist\setup
+./tool/build.ps1 -Installer           # the above, then dist\setup\Ember-<version>-setup.exe
+./tool/installer.ps1                  # only the setup, from the app already built
+./tool/installer.ps1 -Install         # and install it over the installed copy
 ```
+
+`tool/installer.ps1` prints where the setup is and its SHA-256. It takes the
+version from `pubspec.yaml` and finds Inno Setup by itself; `-Version`,
+`-Source` (the folder with `ember.exe`), `-OutputDir` and `-Iscc` change
+those. `-Install` runs the setup silently (`/VERYSILENT /SUPPRESSMSGBOXES
+/NORESTART`), which is how an installed Ember is updated from a checkout:
+Windows asks for an administrator first, and Ember and its widget have to
+be closed. Imprint, Folio and Platen have the same two scripts with the
+same switches.
 
 To try the built helper on the computer you are at (read only):
 
@@ -344,11 +361,11 @@ Work on the interface follows [AGENTS.md](AGENTS.md): build on the shared `paper
 | Path | What is there |
 |---|---|
 | `native/ember_hw.cpp` | The only code that touches Windows hardware interfaces: WMI calls, the driver requests on the list, Windows sensors |
-| `lib/hw/` | The protocol, in Dart: `leds.dart`, `cooling.dart`, `monitor.dart`, `report.dart`; `sim.dart` is the pretend NUC |
+| `lib/hw/` | The protocol, in Dart: `leds.dart`, `cooling.dart`, `monitor.dart`, `report.dart`; `worker.dart` is the one isolate every hardware call runs on, given up and replaced when a call hangs; `timings.dart` keeps how long each call took; `sim.dart` is the pretend NUC |
 | `lib/screen/` | The USB screen: `turing.dart` and `turing_usb.dart` are the two wire formats, `des.dart` and `png.dart` what the large one needs, `runner.dart` and `program.dart` the unseen copy that draws, `sim_screen.dart` the pretend screens |
-| `lib/hub.dart` | The app's picture of the computer; every write is read back; the heat guard for a held fan level |
+| `lib/hub.dart` | The app's picture of the computer; every request has a time to answer in and every write is read back; the heat guard for a held fan level |
 | `lib/ui/` | Screens; the theme, the layout kit, the shared page widgets and the icon font come from the paper_clay package, shared with folio and imprint (`theme.dart` and `widgets/kit.dart` re-export it); `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `screen_panel.dart` is the picture for the USB screen |
 | `windows/runner/` | The window: the usual one, the small borderless one for `--widget`, or one that is never shown for `--screen` |
-| `test/` | `hw_test.dart`, `app_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
+| `test/` | `hw_test.dart`, `hub_test.dart`, `worker_test.dart`, `settings_test.dart`, `app_test.dart`, `states_test.dart`, `navigation_test.dart`, `text_scale_test.dart`, `rules_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
 | `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
-| `tool/draw_icon.dart` | Draws the icon |
+| `tool/` | `build.ps1` checks, tests and builds; `installer.ps1` builds the setup and, with `-Install`, updates the installed copy; `bootstrap_flutter.ps1` fetches the pinned Flutter; `draw_icon.dart` draws the icon |
