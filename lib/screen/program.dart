@@ -28,12 +28,13 @@ Future<void> runScreen(
       ? SimScreen(kind: large ? ScreenKind.large : ScreenKind.small)
       : null;
   final ScreenOutput output = sim == null ? IsolateOutput() : InlineOutput(sim);
+  // One copy for the whole run, read again before each picture: when the
+  // file cannot be read at that moment, it still holds what was last read.
+  final kept = demo ? AppSettings.memory(screenOn: true) : AppSettings.load();
   final runner = ScreenRunner(
     backend: backend,
     output: output,
-    settings: demo
-        ? () => AppSettings.memory(screenOn: true)
-        : AppSettings.load,
+    settings: () => kept..reload(),
     host: Platform.localHostname,
     statusPath: demo ? null : screenStatusPath,
     addresses: demo

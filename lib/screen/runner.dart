@@ -118,6 +118,9 @@ class ScreenRunner {
        addresses = addresses ?? localAddresses,
        clock = clock ?? DateTime.now;
 
+  /// How long one question to the computer may take.
+  static const patience = Duration(seconds: 8);
+
   EcKind? _ec;
   final _load = <double>[];
   var _addresses = const <({String name, String address})>[];
@@ -134,16 +137,21 @@ class ScreenRunner {
   /// off in the window: the screen is dark and this program should end.
   Future<bool> tick() async {
     final now = settings();
-    if (!now.screenOn) {
+    // Only a file that was read and says off ends the screen. One that
+    // could not be read just now says nothing: go on as before.
+    if (!now.screenOn && now.readOk) {
       await output.close();
       _report(null);
       return false;
     }
     ScreenStatus status;
     try {
-      final EcKind ec = _ec ?? await backend.run(_fansReadable, null);
+      // Each with a time to answer in: a call that hangs costs one picture,
+      // not the screen.
+      final EcKind ec =
+          _ec ?? await backend.run(_fansReadable, null, timeout: patience);
       _ec = ec;
-      final reading = await backend.run(readMonitor, ec);
+      final reading = await backend.run(readMonitor, ec, timeout: patience);
       final cpu = reading.cpuLoad;
       if (cpu != null) {
         if (_load.length >= 60) _load.removeAt(0);
@@ -155,7 +163,7 @@ class ScreenRunner {
         now: clock(),
         reading: reading,
         load: List.of(_load),
-        session: await backend.run(_session, null),
+        session: await backend.run(_session, null, timeout: patience),
         addresses: _addresses,
       );
       final dark = switch (now.theme) {
@@ -197,14 +205,14 @@ class ScreenRunner {
         if (file.existsSync()) file.deleteSync();
         return;
       }
-      file
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          jsonEncode({
-            ...status.toJson(),
-            'at': DateTime.now().toIso8601String(),
-          }),
-        );
+      // Whole or not at all: the window reads this file as it is written.
+      writeFileWhole(
+        path,
+        jsonEncode({
+          ...status.toJson(),
+          'at': DateTime.now().toIso8601String(),
+        }),
+      );
     } on Object {
       // The window then says the screen program is not running; the screen
       // itself is unaffected.

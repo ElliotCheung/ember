@@ -1,9 +1,55 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 enum ThemeChoice { system, light, dark }
+
+/// Writes [text] to the file at [path] so that whoever reads that file sees
+/// the old text or the new, never half of one: it is written beside the
+/// file and moved over it. Another program reading the file at that moment
+/// makes Windows refuse the move, so it is tried a few times. Throws
+/// [FileSystemException] when it could not be done.
+void writeFileWhole(String path, String text) {
+  final file = File(path)..parent.createSync(recursive: true);
+  final beside = File('$path.$pid.tmp');
+  try {
+    beside.writeAsStringSync(text, flush: true);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        beside.renameSync(file.path);
+        return;
+      } on FileSystemException {
+        if (attempt >= 5) rethrow;
+        sleep(Duration(milliseconds: 2 << attempt));
+      }
+    }
+  } finally {
+    try {
+      if (beside.existsSync()) beside.deleteSync();
+    } on FileSystemException {
+      // A leftover beside the file is harmless; the next write replaces it.
+    }
+  }
+}
+
+/// Reads a JSON object from the file at [path]: `{}` when there is no such
+/// file, and null when there is one that could not be read as an object
+/// just now (another program has it, or it holds something else).
+Map<String, dynamic>? readJsonFile(String path) {
+  for (var attempt = 0; ; attempt++) {
+    try {
+      final json = jsonDecode(File(path).readAsStringSync());
+      return json is Map<String, dynamic> ? json : null;
+    } on PathNotFoundException {
+      return {};
+    } on Object {
+      if (attempt >= 3) return null;
+      sleep(Duration(milliseconds: 2 << attempt));
+    }
+  }
+}
 
 /// The person's preferences, kept in `%LOCALAPPDATA%\Ember\settings.json`:
 /// the theme, where the desktop widget was last put, and whether and how
@@ -19,8 +65,8 @@ class AppSettings extends ChangeNotifier {
   (int, int)? _widgetAt;
 
   bool _screenOn;
-  int _screenBrightness;
-  bool _screenFlipped;
+  int _screenBrightness = 60;
+  bool _screenFlipped = false;
 
   /// What this program changed since it started. The window, the widget
   /// and the USB screen are separate programs sharing one file, so each
@@ -32,8 +78,6 @@ class AppSettings extends ChangeNotifier {
     this._theme, [
     this._widgetAt,
     this._screenOn = false,
-    this._screenBrightness = 60,
-    this._screenFlipped = false,
   ]);
 
   /// In-memory settings, for tests and when no profile folder exists.
@@ -58,32 +102,65 @@ class AppSettings extends ChangeNotifier {
 
   /// The settings kept in the file at [path].
   factory AppSettings.at(String path) {
-    final json = _read(path);
-    final at = json['widgetAt'];
-    final brightness = json['screenBrightness'];
-    return AppSettings._(
-      path,
-      ThemeChoice.values.firstWhere(
-        (t) => t.name == json['theme'],
-        orElse: () => ThemeChoice.system,
-      ),
-      at is List && at.length == 2 && at[0] is int && at[1] is int
-          ? (at[0] as int, at[1] as int)
-          : null,
-      json['screenOn'] == true,
-      brightness is int ? brightness.clamp(10, 100) : 60,
-      json['screenFlipped'] == true,
-    );
+    final settings = AppSettings._(path, ThemeChoice.system);
+    final json = readJsonFile(path);
+    settings.readOk = json != null;
+    if (json != null) settings._take(json);
+    return settings;
   }
 
-  static Map<String, dynamic> _read(String path) {
-    try {
-      final json = jsonDecode(File(path).readAsStringSync());
-      if (json is Map<String, dynamic>) return json;
-    } on Object {
-      // No file yet, or one that cannot be read: start from the defaults.
-    }
-    return {};
+  /// Whether the file could be read the last time it was tried. When it
+  /// could not, the values here are the last that were read (or, if none
+  /// ever were, the defaults): nobody should act on a switch being off
+  /// because of them.
+  bool readOk = true;
+
+  /// The file as it was last read whole: what a save builds on when the
+  /// file cannot be read at that moment.
+  Map<String, dynamic> _good = {};
+
+  void _take(Map<String, dynamic> json) {
+    _good = json;
+    final at = json['widgetAt'];
+    final brightness = json['screenBrightness'];
+    _theme = ThemeChoice.values.firstWhere(
+      (t) => t.name == json['theme'],
+      orElse: () => ThemeChoice.system,
+    );
+    _widgetAt = at is List && at.length == 2 && at[0] is int && at[1] is int
+        ? (at[0] as int, at[1] as int)
+        : null;
+    _screenOn = json['screenOn'] == true;
+    _screenBrightness = brightness is int ? brightness.clamp(10, 100) : 60;
+    _screenFlipped = json['screenFlipped'] == true;
+  }
+
+  /// Reads the file again, for a program that follows what another one
+  /// changes. False when the file could not be read: everything then stays
+  /// as it was last read, and [readOk] says so.
+  bool reload() {
+    final target = path;
+    if (target == null) return true;
+    final json = readJsonFile(target);
+    readOk = json != null;
+    if (json == null) return false;
+    final before = (
+      _theme,
+      _widgetAt,
+      _screenOn,
+      _screenBrightness,
+      _screenFlipped,
+    );
+    _take(json);
+    final after = (
+      _theme,
+      _widgetAt,
+      _screenOn,
+      _screenBrightness,
+      _screenFlipped,
+    );
+    if (before != after) notifyListeners();
+    return true;
   }
 
   ThemeChoice get theme => _theme;
@@ -126,13 +203,40 @@ class AppSettings extends ChangeNotifier {
     _save('screenFlipped');
   }
 
+  Timer? _again;
+  int _tries = 0;
+
   void _save(String key) {
     notifyListeners();
     _changed.add(key);
+    _tries = 0;
+    _write();
+  }
+
+  /// Whether a change is still waiting to reach the file.
+  bool get unsaved => _again != null;
+
+  /// Puts this program's changes over what the file holds now. The file is
+  /// shared with Ember's other programs, so: one writer at a time (a lock
+  /// file), the whole file or none of it (see [writeFileWhole]), and when
+  /// the file cannot be read, over what was last read from it, never over
+  /// nothing. A write Windows refuses is tried again shortly.
+  void _write() {
+    _again?.cancel();
+    _again = null;
     final target = path;
     if (target == null) return;
+    RandomAccessFile? lock;
     try {
-      final json = _read(target);
+      File(target).parent.createSync(recursive: true);
+      try {
+        lock = File('$target.lock').openSync(mode: FileMode.append)
+          ..lockSync(FileLock.blockingExclusive);
+      } on FileSystemException {
+        // No lock to be had: the write is still whole, only not in turn.
+      }
+      final read = readJsonFile(target);
+      final json = {...read ?? _good};
       final at = _widgetAt;
       final mine = <String, Object?>{
         'theme': _theme.name,
@@ -145,11 +249,28 @@ class AppSettings extends ChangeNotifier {
         final value = mine[changed];
         value == null ? json.remove(changed) : json[changed] = value;
       }
-      File(target)
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(jsonEncode(json));
+      writeFileWhole(target, jsonEncode(json));
+      _good = json;
     } on Object {
       // Preferences are a convenience; the app works without saving them.
+      // But a switch that was thrown should reach the other programs, so
+      // try a few more times, a little later each time.
+      if (++_tries <= 8) {
+        _again = Timer(Duration(milliseconds: 40 * _tries), _write);
+      }
+    } finally {
+      try {
+        lock?.closeSync();
+      } on FileSystemException {
+        // Closing ends the lock either way.
+      }
     }
+  }
+
+  @override
+  void dispose() {
+    _again?.cancel();
+    _again = null;
+    super.dispose();
   }
 }
