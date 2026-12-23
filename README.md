@@ -36,6 +36,12 @@ The correction rests on Intel's specification and on how the Linux driver
 for these lights reads the same answer. It was then reported working on a
 NUC 11 Enthusiast, without a part-by-part check.
 
+Version 0.3.3 asks before it closes while a fan level is held, hands the fans
+back when Windows ends the session, keeps a list of the changes it tried for
+the hardware report, offers to put the last chosen fan mode and power preset
+back, and reads less while nobody can see it. **None of that has run on a real
+NUC yet.**
+
 Everything is built and tested against a pretend NUC that follows Intel's
 published light interface, the behaviour of Intel's own service and, for the
 fan table, Intel's NUC Performance Driver itself. The Windows build is
@@ -82,13 +88,16 @@ compiled and started on a plain Windows machine by the workflow in
   (through the NVIDIA driver) and, where the hardware gives them, fan speeds
   and temperatures.
 - **Desktop widget.** A small window that stays on top of the others and
-  shows processor load, temperature, memory, the graphics card and the fan.
-  It only reads. See [Desktop widget](#desktop-widget).
+  shows processor load, temperature, memory, the graphics card, the fan and
+  the fan mode or held level. It only reads. See [Desktop widget](#desktop-widget).
 - **USB screen.** Keeps a small screen on a USB cable showing the computer
   at a glance, with no video signal and no program from the screen's maker.
   It only reads. See [USB screen](#usb-screen).
 - **Hardware report.** A read-only text of everything the firmware and
-  drivers answer, to copy when something does not match.
+  drivers answer, to copy when something does not match. It ends with every
+  change tried in this run and the one before and what came of each, which
+  Ember also keeps in `%LOCALAPPDATA%\Ember\last-run.txt`. Names, folders
+  and network addresses are left out of both.
 
 Left out on purpose: processor core temperatures and clock speeds. The old
 app read those through the WinRing0 driver, which is the part Windows now
@@ -96,8 +105,13 @@ flags (CVE-2020-14979). Ember has no kernel driver of its own.
 
 Fan and power changes last until the next restart; then the computer starts
 from its BIOS settings again. Ember does not start with Windows and does not
-apply anything by itself. The one thing it does unasked is to let go of a
-held fan level when the computer runs hot. The one part that starts at
+apply anything by itself. It remembers the fan mode and power preset last
+chosen, and when the computer is on others the Cooling page says so, with one
+button to put them back and one to forget them. It puts them back only if the
+firmware still lists them unchanged, and it never remembers a held fan level.
+The one thing it does unasked is to let go of a held fan level: when the
+computer runs hot, when it can no longer read the temperature, and when
+Windows ends the session. The one part that starts at
 sign-in is the USB screen's, and only after it has been switched on.
 
 ## Fan level
@@ -119,8 +133,13 @@ the computer gets. For that reason:
   then cannot for three readings in a row (a driver that stopped answering):
   Ember does not hold fans it cannot watch. It does not wait for another
   change to finish first, and if handing back fails it tries again at every
-  reading. **With Ember closed, nothing does that.** The desktop widget does
-  not do it either.
+  reading. It does all this while the window is minimised or the Remote
+  Desktop session is disconnected too. **With Ember closed, nothing does
+  that.** The desktop widget does not do it either.
+- So closing the window while a level is held asks first: *Back to
+  automatic, then close*, *Close and keep holding* or *Cancel*. If the fans
+  cannot be handed back, the window stays open and says so. When Windows
+  signs out or shuts down, Ember lets go without asking.
 - *Back to automatic*, or choosing a fan mode, lets go of the level.
 - A restart should return the fans to the BIOS setting, as it does for a fan
   mode. That has not been checked for a held level.
@@ -153,6 +172,9 @@ To have it at sign-in, tick that box in the installer, or put a shortcut to
 do that by itself. Started at sign-in it runs plainly, without administrator
 rights.
 
+The widget and the window take a reading every two seconds, and none while
+they are minimised or the Remote Desktop session is disconnected.
+
 ## USB screen
 
 For a computer that sits without a monitor and is used through Remote
@@ -181,7 +203,8 @@ above are the thing to check.
 Switch it on under **USB screen** in Ember. That starts a second, unseen
 copy of Ember (`ember.exe --screen`) and adds one value named
 `Ember USB screen` under this person's `Run` key in the registry, so that it
-starts again at sign-in. The page shows how it stands, a preview of the
+starts again at sign-in. While no screen is found that copy only looks for
+one, every ten seconds. The page shows how it stands, a preview of the
 picture, the brightness and a switch to turn the picture upside down.
 Switching it off darkens the screen, ends that copy and takes the value
 away. There is no Windows service: the screen is kept up to date for as long
@@ -363,9 +386,10 @@ Work on the interface follows [AGENTS.md](AGENTS.md): build on the shared `paper
 | `native/ember_hw.cpp` | The only code that touches Windows hardware interfaces: WMI calls, the driver requests on the list, Windows sensors |
 | `lib/hw/` | The protocol, in Dart: `leds.dart`, `cooling.dart`, `monitor.dart`, `report.dart`; `worker.dart` is the one isolate every hardware call runs on, given up and replaced when a call hangs; `timings.dart` keeps how long each call took; `sim.dart` is the pretend NUC |
 | `lib/screen/` | The USB screen: `turing.dart` and `turing_usb.dart` are the two wire formats, `des.dart` and `png.dart` what the large one needs, `runner.dart` and `program.dart` the unseen copy that draws, `sim_screen.dart` the pretend screens |
-| `lib/hub.dart` | The app's picture of the computer; every request has a time to answer in and every write is read back; the heat guard for a held fan level |
-| `lib/ui/` | Screens; the theme, the layout kit, the shared page widgets and the icon font come from the paper_clay package, shared with folio and imprint (`theme.dart` and `widgets/kit.dart` re-export it); `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `screen_panel.dart` is the picture for the USB screen |
+| `lib/hub.dart` | The app's picture of the computer; every request has a time to answer in and every write is read back; the heat guard for a held fan level; what was last chosen |
+| `lib/tries.dart` | The list of changes tried and what came of them, for the report and `last-run.txt` |
+| `lib/ui/` | Screens; the theme, the layout kit, the shared page widgets and the icon font come from the paper_clay package, shared with folio and imprint (`theme.dart` and `widgets/kit.dart` re-export it); `hand.dart` and the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `close_question.dart` asks before closing on a held level; `screen_panel.dart` is the picture for the USB screen |
 | `windows/runner/` | The window: the usual one, the small borderless one for `--widget`, or one that is never shown for `--screen` |
-| `test/` | `hw_test.dart`, `hub_test.dart`, `worker_test.dart`, `settings_test.dart`, `app_test.dart`, `states_test.dart`, `navigation_test.dart`, `text_scale_test.dart`, `rules_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
+| `test/` | `hw_test.dart`, `hub_test.dart`, `worker_test.dart`, `settings_test.dart`, `tries_test.dart`, `close_test.dart`, `last_choice_test.dart`, `sampling_test.dart`, `app_test.dart`, `states_test.dart`, `navigation_test.dart`, `text_scale_test.dart`, `rules_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
 | `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
 | `tool/` | `build.ps1` checks, tests and builds; `installer.ps1` builds the setup and, with `-Install`, updates the installed copy; `bootstrap_flutter.ps1` fetches the pinned Flutter; `draw_icon.dart` draws the icon |

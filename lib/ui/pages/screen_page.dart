@@ -50,7 +50,10 @@ class _ScreenPageState extends State<ScreenPage> {
     super.initState();
     unawaited(_look());
     unawaited(reviveScreen(widget.settings, _control).then((_) => _look()));
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _look());
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      // Nobody can see the answer while the window is out of sight.
+      if (widget.hub.seen) unawaited(_look());
+    });
     unawaited(_surroundings());
   }
 
@@ -162,7 +165,7 @@ class _ScreenPageState extends State<ScreenPage> {
         '${status.port == null || status.port == 'USB' ? 'Over USB' : 'On ${status.port}'}'
             '${status.model == null ? '' : ', a ${status.model} screen'}.',
       ScreenState.looking =>
-        'Plug the screen into a USB port. Ember looks again every few '
+        'Plug the screen into a USB port. Ember looks for it every ten '
             'seconds.',
       ScreenState.problem =>
         '${status.problem ?? 'The screen did not take the picture'}.',

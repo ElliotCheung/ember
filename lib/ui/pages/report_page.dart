@@ -45,7 +45,8 @@ class _ReportPageState extends State<ReportPage> {
     title: 'Hardware report',
     lead:
         'A read-only list of what this computer\'s firmware and drivers '
-        'answer. Making it changes nothing.',
+        'answer, and of the changes Ember tried and what came of them. '
+        'Making it changes nothing.',
     actions: [
       if (_text != null)
         Button(

@@ -297,35 +297,18 @@ class ScreenFeed {
   /// screen will not talk that way, the next try goes without.
   bool _flow = true;
 
-  /// Pictures to let pass before looking for a screen again.
-  int _rest = 0;
-
-  /// Shows [rgba], a picture [width] by [height]. When the screen found
-  /// takes another size, nothing is sent and the answer names the size to
-  /// draw for.
-  ScreenStatus show(
-    Uint8List rgba, {
-    int width = panelWidth,
-    int height = panelHeight,
-    int brightness = 60,
-    bool flipped = false,
-  }) {
-    assert(rgba.length == width * height * 4);
+  /// Finds the screen and greets it, unless that is done already. Once there
+  /// is one the answer names the size it takes, so a picture is only made
+  /// when there is something to show it on. How often to look is up to the
+  /// caller.
+  ScreenStatus look() {
     if (_link == null) {
-      if (_rest > 0) {
-        _rest--;
-        return const ScreenStatus(ScreenState.looking);
-      }
       final ScreenPort port;
       try {
         final found = bus.ports().where((p) => p.isScreen);
-        if (found.isEmpty) {
-          _rest = 2;
-          return const ScreenStatus(ScreenState.looking);
-        }
+        if (found.isEmpty) return const ScreenStatus(ScreenState.looking);
         port = found.first;
       } on LinkException catch (error) {
-        _rest = 2;
         return ScreenStatus(ScreenState.problem, problem: '$error');
       }
       try {
@@ -348,14 +331,30 @@ class ScreenFeed {
       }
     }
     final screen = _screen!;
-    if (screen.width != width || screen.height != height) {
-      return ScreenStatus(
-        ScreenState.looking,
-        port: _port?.name,
-        model: _model,
-        width: screen.width,
-        height: screen.height,
-      );
+    return ScreenStatus(
+      ScreenState.looking,
+      port: _port?.name,
+      model: _model,
+      width: screen.width,
+      height: screen.height,
+    );
+  }
+
+  /// Shows [rgba], a picture [width] by [height]. When the screen found
+  /// takes another size, nothing is sent and the answer names the size to
+  /// draw for.
+  ScreenStatus show(
+    Uint8List rgba, {
+    int width = panelWidth,
+    int height = panelHeight,
+    int brightness = 60,
+    bool flipped = false,
+  }) {
+    assert(rgba.length == width * height * 4);
+    final found = look();
+    final screen = _screen;
+    if (screen == null || screen.width != width || screen.height != height) {
+      return found;
     }
     final int sent;
     try {
@@ -388,7 +387,6 @@ class ScreenFeed {
     _link = null;
     _screen = null;
     _brightness = null;
-    _rest = 2;
   }
 
   /// Turns the screen dark and lets go of it, so it never goes on showing
@@ -400,6 +398,5 @@ class ScreenFeed {
       // The cable is out; there is nothing to turn off.
     }
     _drop();
-    _rest = 0;
   }
 }

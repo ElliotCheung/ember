@@ -5,7 +5,6 @@ import '../../hw/monitor.dart';
 import '../../launch.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/kit.dart';
 import '../widgets/stale_note.dart';
 
 String _gb(int bytes) =>
@@ -40,7 +39,7 @@ class MonitorPage extends StatelessWidget {
                 await launchEmber(['--widget', if (hub.demo) '--demo']);
               } on Object catch (error) {
                 if (context.mounted) {
-                  showProblem(
+                  showLastingProblem(
                     context,
                     'The desktop widget did not open',
                     help: '$error',

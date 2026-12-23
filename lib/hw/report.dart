@@ -4,7 +4,8 @@ import 'raw.dart';
 
 /// Everything Ember can read about this computer, as text to copy and send.
 /// It only reads. It holds no names, serial numbers or addresses: the model,
-/// firmware version and the firmware's own answers.
+/// firmware version and the firmware's own answers. The hub puts the changes
+/// that were tried under it, kept to the same promise (`withoutNames`).
 String buildReport(RawHw hw, String appVersion) {
   final out = StringBuffer();
   void line([String text = '']) => out.writeln(text);

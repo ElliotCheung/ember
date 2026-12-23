@@ -8,6 +8,11 @@ import 'turing.dart';
 
 /// Where pictures go: one screen, kept up to date.
 abstract class ScreenOutput {
+  /// Finds the screen, if it is not found already. The answer names the
+  /// size of picture it takes once there is one, and no size while there is
+  /// none.
+  Future<ScreenStatus> look();
+
   /// Shows [rgba] ([width] by [height], four bytes a pixel) and says how
   /// it went. When the screen found takes another size, nothing is sent
   /// and the answer names the size to draw for.
@@ -28,6 +33,9 @@ abstract class ScreenOutput {
 class InlineOutput implements ScreenOutput {
   final ScreenFeed feed;
   InlineOutput(ScreenBus bus) : feed = ScreenFeed(bus);
+
+  @override
+  Future<ScreenStatus> look() async => feed.look();
 
   @override
   Future<ScreenStatus> show(
@@ -83,6 +91,13 @@ class IsolateOutput implements ScreenOutput {
   }
 
   @override
+  Future<ScreenStatus> look() async {
+    if (_closed) return const ScreenStatus(ScreenState.looking);
+    final answer = await _ask(['look']);
+    return ScreenStatus.fromJson(answer as Map<Object?, Object?>);
+  }
+
+  @override
   Future<ScreenStatus> show(
     Uint8List rgba, {
     int width = panelWidth,
@@ -129,6 +144,10 @@ class IsolateOutput implements ScreenOutput {
       }
       try {
         feed ??= ScreenFeed(NativeScreenBus());
+        if (request[0] == 'look') {
+          home.send(feed!.look().toJson());
+          return;
+        }
         final rgba = (request[1] as TransferableTypedData)
             .materialize()
             .asUint8List();

@@ -48,6 +48,7 @@ Future<void> runScreen(
   // leave the screen dark, not showing numbers that have stopped moving.
   final listener = AppLifecycleListener(
     onExitRequested: () async {
+      runner.leave();
       await output.close();
       return ui.AppExitResponse.exit;
     },

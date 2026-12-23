@@ -8,6 +8,7 @@ import 'hw/native.dart';
 import 'hw/raw.dart';
 import 'hw/sim.dart';
 import 'screen/program.dart';
+import 'tries.dart';
 import 'ui/desk_widget.dart';
 import 'ui/window_frame.dart';
 
@@ -53,6 +54,13 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   runApp(
-    EmberApp(settings: settings, backend: backend, startupProblem: problem),
+    EmberApp(
+      settings: settings,
+      backend: backend,
+      startupProblem: problem,
+      // What is chosen on a pretend NUC is not kept for the real one.
+      choices: backend.demo ? AppSettings.memory() : settings,
+      triesPath: backend.demo ? null : Tries.defaultPath,
+    ),
   );
 }

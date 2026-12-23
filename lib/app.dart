@@ -6,6 +6,7 @@ import 'app_settings.dart';
 import 'hub.dart';
 import 'hw/raw.dart';
 import 'screen/control.dart';
+import 'ui/close_question.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/common.dart';
@@ -18,11 +19,20 @@ class EmberApp extends StatefulWidget {
 
   /// Why the real hardware could not be reached at start, if it could not.
   final String? startupProblem;
+
+  /// Where the fan mode and power preset last chosen are kept. The demo
+  /// gives a place of its own: a pretend NUC's modes are not this one's.
+  final AppSettings? choices;
+
+  /// The file the list of changes tried is kept in, if any.
+  final String? triesPath;
   const EmberApp({
     super.key,
     required this.settings,
     required this.backend,
     this.startupProblem,
+    this.choices,
+    this.triesPath,
   });
 
   @override
@@ -30,11 +40,25 @@ class EmberApp extends StatefulWidget {
 }
 
 class _EmberAppState extends State<EmberApp> {
-  late final Hub _hub = Hub(widget.backend, version: appVersion);
+  late final Hub _hub = Hub(
+    widget.backend,
+    version: appVersion,
+    choices: widget.choices ?? widget.settings,
+    triesPath: widget.triesPath,
+  );
+  late final WindowWatch _window;
+  final _shell = GlobalKey();
+  bool _closing = false;
 
   @override
   void initState() {
     super.initState();
+    _window = WindowWatch(
+      onSeen: (seen) => _hub.seen = seen,
+      onCloseAsked: _closeAsked,
+      onSessionEnding: _hub.releaseForEnd,
+    );
+    _hub.addListener(_mind);
     // Reading only: nothing is written to the computer at start.
     if (widget.startupProblem == null) {
       unawaited(_hub.refresh());
@@ -46,8 +70,26 @@ class _EmberAppState extends State<EmberApp> {
     }
   }
 
+  void _mind() => _window.askBeforeClose(_hub.mindsFans);
+
+  Future<void> _closeAsked() async {
+    final context = _shell.currentContext;
+    // Asked already: the question is on the screen.
+    if (_closing || context == null) return;
+    _closing = true;
+    try {
+      if (!await mayClose(context, _hub)) return;
+      await _hub.tries.flush();
+      await _window.close();
+    } finally {
+      _closing = false;
+    }
+  }
+
   @override
   void dispose() {
+    _window.dispose();
+    _hub.removeListener(_mind);
     _hub.dispose();
     super.dispose();
   }
@@ -70,7 +112,7 @@ class _EmberAppState extends State<EmberApp> {
         child: child ?? const SizedBox.shrink(),
       ),
       home: widget.startupProblem == null
-          ? AppShell(hub: _hub, settings: widget.settings)
+          ? AppShell(key: _shell, hub: _hub, settings: widget.settings)
           : StartupProblem(
               title: 'Ember could not start',
               text:

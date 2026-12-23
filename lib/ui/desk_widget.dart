@@ -5,6 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../app_settings.dart';
 import '../hub.dart';
+import '../hw/cooling.dart';
 import '../hw/raw.dart';
 import '../launch.dart';
 import '../version.dart';
@@ -36,10 +37,12 @@ class _DeskWidgetAppState extends State<DeskWidgetApp> {
     version: appVersion,
     readOnly: true,
   );
+  late final WindowWatch _window;
 
   @override
   void initState() {
     super.initState();
+    _window = WindowWatch(onSeen: (seen) => _hub.seen = seen);
     // Reading only. The first read finds out whether fans and controller
     // temperatures can be had; after that it is one reading every 2 seconds.
     unawaited(_hub.refresh().whenComplete(() => _hub.watching = true));
@@ -47,6 +50,7 @@ class _DeskWidgetAppState extends State<DeskWidgetApp> {
 
   @override
   void dispose() {
+    _window.dispose();
     _hub.dispose();
     super.dispose();
   }
@@ -127,6 +131,16 @@ class DeskWidget extends StatelessWidget {
           gpu?.celsius ?? (temps != null && temps.dgpu > 0 ? temps.dgpu : null);
       final fan = r.fans.firstOrNull;
       final used = r.memoryUsed;
+      final state = hub.cooling;
+      final level = state?.fanLevel, mode = state?.activeMode;
+      // What the fans are doing, when the controller can be read.
+      final fans = level != null
+          ? 'Fans held at $level %'
+          : state?.fixedSpeed == true
+          ? 'A fan is held'
+          : mode != null
+          ? 'Fans on ${fanModeName(mode)}'
+          : null;
       final facts = <(String, String)>[
         if (celsius != null) ('Temperature', '$celsius °C'),
         if (used != null) ('Memory', '${(used * 100).round()}%'),
@@ -178,6 +192,7 @@ class DeskWidget extends StatelessWidget {
                       ],
                       const SizedBox(width: 8),
                       const Spacer(),
+
                       _Corner(
                         key: const ValueKey('widget-open'),
                         icon: AppIcons.window,
@@ -222,7 +237,25 @@ class DeskWidget extends StatelessWidget {
                             ],
                           ),
                         ),
-                        Expanded(child: Sparkline(hub.load)),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (fans != null)
+                                Text(
+                                  fans,
+                                  key: const ValueKey('widget-fans'),
+                                  textAlign: TextAlign.end,
+                                  style: context.caption,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.fade,
+                                ),
+                              Sparkline(hub.load),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),

@@ -68,7 +68,7 @@ class Timings extends ChangeNotifier {
             'longest ${t.longest.inMilliseconds} ms, '
             'last ${t.last.inMilliseconds} ms'
             '${t.longestWait >= const Duration(milliseconds: 50) ? ', waited up to ${t.longestWait.inMilliseconds} ms for its turn' : ''}'
-            '${t.failed == 0 ? '' : ', ${t.failed} without an answer'}',
+            '${t.failed == 0 ? '' : ', ${t.failed} failed'}',
     ];
     return lines.join('\n');
   }

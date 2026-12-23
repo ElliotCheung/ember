@@ -29,6 +29,26 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Asks the app whether the window may close, bringing the window forward
+  // so that the question can be seen. The app closes it with `close`.
+  void AskToClose();
+
+  // Tells the app that Windows is ending the session and waits, for a few
+  // seconds at most, until it has let go of a held fan level.
+  void SessionEnding();
+
+  // Tells the app whether anybody is connected to this Windows session.
+  void SessionChanged(bool connected);
+
+  // The app holds a fan level: closing the window is asked about first.
+  bool ask_before_close_ = false;
+
+  // The app has agreed to close: the next WM_CLOSE goes through.
+  bool closing_ = false;
+
+  // Windows tells this window when the session is connected or left.
+  bool session_notices_ = false;
+
   // The project to run.
   flutter::DartProject project_;
 

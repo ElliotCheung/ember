@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_settings.dart';
 import 'hw/cooling.dart';
 import 'hw/leds.dart';
 import 'hw/monitor.dart';
 import 'hw/raw.dart';
 import 'hw/report.dart';
 import 'hw/timings.dart';
+import 'tries.dart';
 
 /// Ember itself let go of a held fan level: why, and when.
 class GuardEvent {
@@ -22,6 +24,27 @@ class GuardEvent {
 
   /// Whether Ember let go because it could not see the temperature.
   bool get blind => celsius == null;
+}
+
+/// What was last chosen in Ember and is not what the computer is on now,
+/// as after a restart. Nothing puts it back but the person.
+class LastChoice {
+  /// What can be put back: the firmware lists it as it did then.
+  final FanChoice? fan;
+  final PowerChoice? power;
+
+  /// What cannot, because the firmware lists it differently now, or not at
+  /// all.
+  final List<String> gone;
+  const LastChoice({this.fan, this.power, this.gone = const []});
+
+  bool get possible => fan != null || power != null;
+
+  /// What the button puts back: "Quiet fans and Low power".
+  String get names => [
+    if (fan != null) '${fan!.label} fans',
+    if (power != null) power!.phrase,
+  ].join(' and ');
 }
 
 /// The app's picture of the computer, and the only place that changes it.
@@ -40,6 +63,9 @@ class GuardEvent {
 /// [guard]). The monitor's numbers, which change every two seconds, are in
 /// [readingNow], [loadNow] and [staleSeconds], so a new reading builds the
 /// numbers again and not the page around them.
+///
+/// Readings are taken while somebody can see them ([watching] and [seen]),
+/// and always while a fan level is held.
 class Hub extends ChangeNotifier {
   final Backend backend;
   final String version;
@@ -53,16 +79,27 @@ class Hub extends ChangeNotifier {
 
   final DateTime Function() _clock;
 
+  /// Where the fan mode and power preset last chosen are kept; null when
+  /// they are not.
+  final AppSettings? choices;
+
+  /// Every change tried in this run and what came of it.
+  final Tries tries;
+
+  /// [triesPath] is the file the list of changes is kept in, if any.
   Hub(
     this.backend, {
-    this.version = '0.3.2',
+    this.version = '0.3.3',
     this.readOnly = false,
+    this.choices,
+    String? triesPath,
     this.readTimeout = const Duration(seconds: 15),
     this.writeTimeout = const Duration(seconds: 20),
     this.sampleTimeout = const Duration(seconds: 8),
     this.reportTimeout = const Duration(seconds: 60),
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now,
+       tries = Tries(path: triesPath, version: version, clock: clock);
 
   LedState? leds;
   CoolingState? cooling;
@@ -121,11 +158,29 @@ class Hub extends ChangeNotifier {
   bool _lettingGo = false;
 
   Future<void> _queue = Future.value();
-  Timer? _timer;
-  bool _watching = false, _disposed = false, _sampling = false;
+  Timer? _timer, _soon;
+  bool _watching = false, _seen = true;
+  bool _disposed = false, _sampling = false;
+
+  /// When a reading was last asked for, and whether the next one follows a
+  /// pause: its processor load is then the average over the whole pause.
+  DateTime? _askedAt;
+  bool _afterPause = false;
+
+  /// A level is being taken just now.
+  bool _holding = false;
 
   bool get demo => backend.demo;
   bool get elevated => cooling?.elevated ?? true;
+
+  /// Whether the fans are held at a level, by whichever run of Ember, and
+  /// this window is what watches the temperature meanwhile.
+  bool get fansHeld => !readOnly && cooling?.fixedSpeed == true;
+
+  /// [fansHeld], or a level is being taken at this moment: the window
+  /// should not close without a word.
+  bool get mindsFans => fansHeld || (!readOnly && _holding);
+
   EcKind get _ec => cooling?.driverPresent == true && cooling!.elevated
       ? cooling!.ec
       : EcKind.unknown;
@@ -203,6 +258,9 @@ class Hub extends ChangeNotifier {
     if (_sampling || _disposed) return;
     _sampling = true;
     _firstAskedAt ??= _clock();
+    _askedAt = _clock();
+    final afterPause = _afterPause;
+    _afterPause = false;
     Reading? next;
     try {
       next = await _run('reading', readMonitor, _ec, sampleTimeout);
@@ -225,12 +283,39 @@ class Hub extends ChangeNotifier {
       staleSeconds.value = null;
       readingNow.value = next;
       final cpu = next.cpuLoad;
-      if (cpu != null) {
+      if (cpu != null && !afterPause) {
         final load = loadNow.value;
         loadNow.value = [...load.skip(load.length >= 60 ? 1 : 0), cpu];
       }
     }
     await _guardFans(next);
+    if (readOnly) await _follow();
+  }
+
+  int _followed = 0;
+
+  /// The window that only reads looks at the fan table again at every fifth
+  /// reading: the mode and the level are set by another one.
+  Future<void> _follow() async {
+    final state = cooling;
+    if (state == null || state.table == null || _followed++ % 5 != 4) return;
+    try {
+      final next = await _run(
+        'read fan table',
+        rereadFanTable,
+        state,
+        sampleTimeout,
+      );
+      if (_disposed || !identical(cooling, state)) return;
+      cooling = next;
+      if (next.activeMode != state.activeMode ||
+          next.fixedSpeed != state.fixedSpeed ||
+          next.fanLevel != state.fanLevel) {
+        _notify();
+      }
+    } on Object {
+      // The next look follows; the readings say when they are old.
+    }
   }
 
   /// While a fan level is held, nothing but Ember reacts to heat. So Ember
@@ -271,9 +356,19 @@ class Hub extends ChangeNotifier {
 
   /// Hands the fans back to the firmware. When that fails it is tried again
   /// at the next reading, for as long as the level is held.
+  Try? _guardTry;
   Future<void> _letGo(int? celsius) async {
     _lettingGo = true;
     String? problem;
+    // Tried again at every reading for as long as it fails: one entry.
+    final again = guard?.problem == null ? null : _guardTry;
+    final one = _guardTry =
+        again ??
+        tries.begin(
+          celsius == null
+              ? 'Fans back to automatic, by Ember itself: no temperature to read'
+              : 'Fans back to automatic, by Ember itself at $celsius °C',
+        );
     try {
       cooling = await _run(
         'let go of fans',
@@ -295,6 +390,7 @@ class Hub extends ChangeNotifier {
       }
     } finally {
       _lettingGo = false;
+      tries.end(one, problem);
     }
     if (_disposed) return;
     if (problem == null) _hot = _blind = 0;
@@ -315,29 +411,59 @@ class Hub extends ChangeNotifier {
     _retime();
   }
 
-  /// Readings run while a page shows them, and for as long as a fan level
-  /// is held, whichever page is open.
+  /// Whether anybody can see the window: false while it is minimised or the
+  /// Remote Desktop session it is in is disconnected. Readings stop then,
+  /// and start again at once when it can be seen, unless a fan level is
+  /// held: watching the heat does not depend on being watched.
+  bool get seen => _seen;
+  set seen(bool value) {
+    if (value == _seen) return;
+    _seen = value;
+    _retime();
+  }
+
+  /// Whether readings are running.
+  bool get sampling => _timer != null;
+
+  /// A pause longer than this leaves a hole in the load's last two minutes.
+  static const _pause = Duration(seconds: 10);
+
+  /// Readings run while a page shows them to somebody, and for as long as a
+  /// fan level is held, whichever page is open and whoever can see it.
   void _retime() {
-    final want =
-        !_disposed && (_watching || (!readOnly && cooling?.fixedSpeed == true));
+    final want = !_disposed && ((_watching && _seen) || fansHeld);
     if (want && _timer == null) {
+      final last = _askedAt;
+      if (last != null && _clock().difference(last) > _pause) {
+        loadNow.value = const [];
+        _afterPause = true;
+        // The load is counted between two readings: take the second soon.
+        _soon = Timer(const Duration(milliseconds: 500), sample);
+      }
       unawaited(sample());
       _timer = Timer.periodic(const Duration(seconds: 2), (_) => sample());
     } else if (!want) {
       _timer?.cancel();
-      _timer = null;
+      _soon?.cancel();
+      _timer = _soon = null;
     }
   }
 
-  Future<String?> _write(Future<void> Function() action) async {
+  /// Runs one change the person asked for, and notes it in [tries] as
+  /// [what] with what came of it.
+  Future<String?> _write(String what, Future<void> Function() action) async {
     if (busy) return 'Ember is still finishing the last change';
     busy = true;
+    final one = tries.begin(what);
     _notify();
     try {
       await action();
+      tries.end(one, null);
       return null;
     } on Object catch (error) {
-      return _plain(error);
+      final problem = _plain(error);
+      tries.end(one, problem);
+      return problem;
     } finally {
       busy = false;
       _notify();
@@ -370,6 +496,7 @@ class Hub extends ChangeNotifier {
   /// Each of these returns null when the computer confirmed the change, or
   /// a sentence saying what went wrong.
   Future<String?> chooseIndicator(int type, int indicator) => _write(
+    '${zoneName(type)}: show ${Indicator.name(indicator)}',
     () => _light(
       _run('change a light', setIndicator, (
         leds!.link,
@@ -382,6 +509,8 @@ class Hub extends ChangeNotifier {
 
   Future<String?> changeLight(int type, int indicator, Map<int, int> values) =>
       _write(
+        '${zoneName(type)}, ${Indicator.name(indicator)}: '
+        '${_settings(type, values)}',
         () => _light(
           _run('change a light', setItems, (
             leds!.link,
@@ -393,7 +522,21 @@ class Hub extends ChangeNotifier {
         ),
       );
 
-  Future<String?> lightsOff() => _write(() async {
+  /// What [values] of a light are, for the list of changes: "brightness 40".
+  String _settings(int type, Map<int, int> values) {
+    final zone = leds?.zones.where((z) => z.type == type).firstOrNull;
+    return [
+      for (final MapEntry(:key, :value) in values.entries)
+        switch (zone?.items.where((item) => item.index == key).firstOrNull) {
+          null => 'setting $key = $value',
+          final item =>
+            '${item.kind.name} $value'
+                '${item.group.isEmpty ? '' : ' (${item.group.toLowerCase()})'}',
+        },
+    ].join(', ');
+  }
+
+  Future<String?> lightsOff() => _write('All lights off', () async {
     try {
       leds = await _run('lights off', allOff, (
         leds!.link,
@@ -430,34 +573,165 @@ class Hub extends ChangeNotifier {
     }
   }
 
-  Future<String?> keepLights() => _write(() async {
+  Future<String?> keepLights() => _write('Keep the lights', () async {
     await _run('keep lights', _save, leds!.link, writeTimeout);
   });
 
-  Future<String?> chooseFanMode(int mode) =>
-      _write(() => _cooling(_run('fan mode', setFanMode, mode, writeTimeout)));
+  Future<String?> chooseFanMode(int mode) => _write(
+    'Fan mode ${fanModeName(mode)}',
+    () => _fanMode(mode, _run('fan mode', setFanMode, mode, writeTimeout)),
+  );
+
+  /// Takes the state a change to [mode] read back, and keeps the mode as the
+  /// last one chosen when the controller really is on it.
+  Future<void> _fanMode(int mode, Future<CoolingState> change) async {
+    await _cooling(change);
+    final running = FanChoice.running(cooling!);
+    // Two modes can share one curve; the curve is what counts.
+    if (running == null ||
+        !FanChoice(mode, running.preset).listedBy(cooling!)) {
+      throw const HwException(
+        'Ember sent the preset, but the curve it read back is not that one. '
+        'Nothing else was changed',
+      );
+    }
+    choices?.fanChoice = FanChoice(mode, running.preset);
+  }
 
   /// Holds every fan at [percent] until a mode is chosen or the level is
-  /// let go.
-  Future<String?> holdFans(int percent) => _write(() async {
-    // Whether anything can watch the temperature while the level is held.
-    final watched = reading.hottest != null;
-    await _cooling(_run('hold fans', setFanLevel, percent, writeTimeout));
-    _watched = watched;
-    _hot = _blind = 0;
-    guard = null;
-  });
+  /// let go. A held level is never kept for later.
+  Future<String?> holdFans(int percent) async {
+    _holding = true;
+    try {
+      return await _write('Hold the fans at $percent %', () async {
+        // Whether anything can watch the temperature while the level is
+        // held.
+        final watched = reading.hottest != null;
+        await _cooling(_run('hold fans', setFanLevel, percent, writeTimeout));
+        _watched = watched;
+        _hot = _blind = 0;
+        guard = null;
+      });
+    } finally {
+      _holding = false;
+      _notify();
+    }
+  }
 
   /// Lets go of a held level; the fans follow the firmware's curve again.
   Future<String?> releaseFans() => _write(
+    'Fans back to automatic',
     () => _cooling(_run('let go of fans', releaseFanLevel, null, writeTimeout)),
   );
 
-  Future<String?> choosePower(String name) => _write(
-    () => _cooling(
-      _run('processor power', applyPowerProfile, name, writeTimeout),
-    ),
-  );
+  /// Lets go of a held level because Windows is ending the session. It does
+  /// not ask, and does not wait for the person's last change to be shown:
+  /// there are a few seconds, and after them nothing watches the fans.
+  Future<void> releaseForEnd() async {
+    if (!mindsFans) return;
+    final one = tries.begin(
+      'Fans back to automatic, by Ember itself: Windows is ending the session',
+    );
+    String? problem;
+    try {
+      cooling = await _run(
+        'let go of fans',
+        releaseFanLevel,
+        null,
+        writeTimeout,
+      );
+    } on Object catch (error) {
+      problem = _plain(error);
+    }
+    tries.end(one, problem);
+    _retime();
+    _notify();
+    await tries.flush();
+  }
+
+  /// Completes when no change or full read is under way.
+  Future<void> settled() {
+    if (!busy) return Future.value();
+    final done = Completer<void>();
+    void look() {
+      if (busy) return;
+      removeListener(look);
+      done.complete();
+    }
+
+    addListener(look);
+    return done.future;
+  }
+
+  Future<String?> choosePower(String name) =>
+      _write('Processor power ${_powerLabel(name)}', () async {
+        await _cooling(
+          _run('processor power', applyPowerProfile, name, writeTimeout),
+        );
+        choices?.powerChoice = PowerChoice.running(cooling!);
+      });
+
+  static String _powerLabel(String name) =>
+      PowerProfile(name, 0, 0, 0, false).label;
+
+  /// What was last chosen in Ember, where the computer is on something else
+  /// now; null when it is on just that, when nothing was chosen, or when
+  /// Ember could not change it anyway. A held level is the person's own
+  /// doing, so the fan mode is left out while there is one.
+  LastChoice? get lastChoice {
+    final state = cooling, kept = choices;
+    if (readOnly || state == null || kept == null) return null;
+    var fan = kept.fanChoice;
+    if (fan != null &&
+        (state.fanBlock != null ||
+            state.table == null ||
+            state.fixedSpeed ||
+            FanChoice.running(state)?.preset == fan.preset)) {
+      fan = null;
+    }
+    var power = kept.powerChoice;
+    if (power != null &&
+        (state.powerBlock != null || power.same(state.activeProfile))) {
+      power = null;
+    }
+    if (fan == null && power == null) return null;
+    final fanListed = fan == null || fan.listedBy(state);
+    final powerListed = power == null || power.listedBy(state);
+    return LastChoice(
+      fan: fanListed ? fan : null,
+      power: powerListed ? power : null,
+      gone: [
+        if (!fanListed) '${fan.label} fans',
+        if (!powerListed) power.phrase,
+      ],
+    );
+  }
+
+  /// Puts [lastChoice] back, because the person asked for it. Each part is
+  /// checked against the firmware's list again just before it is sent.
+  Future<String?> putLastChoiceBack() async {
+    final last = lastChoice;
+    if (last == null || !last.possible) return null;
+    final fan = last.fan, power = last.power;
+    // One read more than a change made on the page.
+    final time = writeTimeout + readTimeout;
+    return _write('Put back ${last.names}', () async {
+      if (fan != null) {
+        await _fanMode(fan.mode, _run('fan mode', putFanModeBack, fan, time));
+      }
+      if (power != null) {
+        await _cooling(_run('processor power', putPowerBack, power, time));
+      }
+    });
+  }
+
+  /// Forgets what was last chosen; the computer stays as it is.
+  void forgetLastChoice() {
+    choices
+      ?..fanChoice = null
+      ..powerChoice = null;
+    _notify();
+  }
 
   /// Takes the state a cooling change read back. When the change failed,
   /// reads the computer again so the page still shows what is true.
@@ -482,16 +756,25 @@ class Hub extends ChangeNotifier {
     }
   }
 
-  /// The read-only hardware report, as text, with how long this computer
-  /// has taken to answer Ember in this run under it.
+  /// The read-only hardware report, as text. Under it: the changes tried in
+  /// this run and in the one before with what came of each, and how long
+  /// this computer has taken to answer. Those are there even when the
+  /// computer does not answer the report itself.
   Future<String> report() async {
-    final text = await _run(
-      'hardware report',
-      buildReport,
-      version,
-      reportTimeout,
-    );
+    String text;
+    try {
+      text = await _run('hardware report', buildReport, version, reportTimeout);
+    } on Object catch (error) {
+      text =
+          'Ember $version hardware report\n'
+          'The computer could not be read: ${withoutNames(_plain(error))}';
+    }
+    final before = await tries.readBefore();
     return '${text.trimRight()}\n\n'
+        '== Changes tried in this run ==\n'
+        '${tries.describe()}\n\n'
+        '== Changes tried in the run before ==\n'
+        '${before ?? 'None on record.'}\n\n'
         '== How long this computer took to answer ==\n'
         '${timings.describe()}\n';
   }
@@ -510,6 +793,7 @@ class Hub extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _soon?.cancel();
     readingNow.dispose();
     loadNow.dispose();
     staleSeconds.dispose();

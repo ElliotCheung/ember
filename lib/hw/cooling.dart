@@ -301,6 +301,66 @@ class CoolingState {
   }
 }
 
+/// A fan mode that was chosen in Ember and read back from the controller:
+/// which one, and the firmware's own preset for it at the time.
+class FanChoice {
+  final int mode;
+
+  /// The preset's ninety bytes, written out.
+  final String preset;
+  const FanChoice(this.mode, this.preset);
+
+  /// The mode [state] is running, or null when it runs none.
+  static FanChoice? running(CoolingState state) {
+    final mode = state.activeMode;
+    final preset = mode == null ? null : state.presets[mode];
+    return mode == null || preset == null || state.fixedSpeed
+        ? null
+        : FanChoice(mode, hex(preset));
+  }
+
+  String get label => fanModeName(mode);
+
+  /// Whether the firmware still offers this mode with the same preset.
+  bool listedBy(CoolingState state) {
+    final now = state.presets[mode];
+    return now != null && state.modes.contains(mode) && hex(now) == preset;
+  }
+}
+
+/// A power preset that was chosen in Ember and read back from the
+/// processor: its name and the figures the firmware gave for it then.
+class PowerChoice {
+  final String name;
+  final int pl1, pl2, tau;
+  const PowerChoice(this.name, this.pl1, this.pl2, this.tau);
+
+  static PowerChoice? running(CoolingState state) {
+    final now = state.activeProfile;
+    return now == null
+        ? null
+        : PowerChoice(now.name, now.pl1, now.pl2, now.tau);
+  }
+
+  String get label => PowerProfile(name, pl1, pl2, tau, false).label;
+
+  /// [label] so that it reads as power in the middle of a sentence:
+  /// "Balanced power", but "Low power".
+  String get phrase =>
+      RegExp(r'(power|performance)$').hasMatch(label) ? label : '$label power';
+
+  bool same(PowerProfile? other) =>
+      other != null &&
+      other.name == name &&
+      other.pl1 == pl1 &&
+      other.pl2 == pl2 &&
+      other.tau == tau;
+
+  /// Whether the firmware still lists this preset with the same figures.
+  bool listedBy(CoolingState state) =>
+      same(state.profiles.where((p) => p.name == name).firstOrNull);
+}
+
 EcKind ecKindOf(String bios, Uint8List? capability) {
   if (bios.contains('EBTGL') || bios.contains('HBADL')) return EcKind.nuc21;
   if (bios.contains('BCTGL')) return EcKind.bc;
@@ -538,15 +598,7 @@ CoolingState readCooling(RawHw hw, void _) {
     if (raw != null && raw.length >= 8) limit = PowerLimit(_u64(raw));
   }
 
-  int? active;
-  for (final entry in presets.entries) {
-    if (tableMatches(ec, table, entry.value, fanCount)) active = entry.key;
-  }
-  final records = fanRecords(ec, table, fanCount);
-  final held = [
-    for (final record in records)
-      if (record.held) record.percent,
-  ];
+  final standing = _standing(ec, table, presets, fanCount);
 
   return CoolingState(
     capability: capability ?? Uint8List(0),
@@ -559,14 +611,9 @@ CoolingState readCooling(RawHw hw, void _) {
     perFanLayout: perFan,
     presets: presets,
     table: table,
-    activeMode: active,
-    fixedSpeed: held.isNotEmpty,
-    fanLevel:
-        held.isNotEmpty &&
-            held.length == records.length &&
-            held.every((p) => p == held.first)
-        ? held.first
-        : null,
+    activeMode: standing.mode,
+    fixedSpeed: standing.held,
+    fanLevel: standing.level,
     fans: fans,
     temperatures: temperatures,
     profiles: profiles,
@@ -574,6 +621,66 @@ CoolingState readCooling(RawHw hw, void _) {
     driverPresent: driver,
     elevated: hw.elevated,
     problems: problems,
+  );
+}
+
+/// What the controller's [table] says the fans are doing: the mode whose
+/// preset it holds, whether any fan is held, and the level when every fan
+/// is held at the same one.
+({int? mode, bool held, int? level}) _standing(
+  EcKind ec,
+  Uint8List? table,
+  Map<int, Uint8List> presets,
+  int fanCount,
+) {
+  int? active;
+  for (final entry in presets.entries) {
+    if (tableMatches(ec, table, entry.value, fanCount)) active = entry.key;
+  }
+  final records = fanRecords(ec, table, fanCount);
+  final held = [
+    for (final record in records)
+      if (record.held) record.percent,
+  ];
+  return (
+    mode: active,
+    held: held.isNotEmpty,
+    level:
+        held.isNotEmpty &&
+            held.length == records.length &&
+            held.every((p) => p == held.first)
+        ? held.first
+        : null,
+  );
+}
+
+/// [state] with the fan table read again and nothing else: one request to
+/// the driver, for a window that only follows what another one sets.
+CoolingState rereadFanTable(RawHw hw, CoolingState state) {
+  if (!state.driverPresent || !state.elevated) return state;
+  final table = hw.driverIo(Ioctl.readFanTable);
+  final now = _standing(state.ec, table, state.presets, state.fanCount);
+  return CoolingState(
+    capability: state.capability,
+    features: state.features,
+    ec: state.ec,
+    fanCapability: state.fanCapability,
+    fanCount: state.fanCount,
+    modeMask: state.modeMask,
+    biosMode: state.biosMode,
+    perFanLayout: state.perFanLayout,
+    presets: state.presets,
+    table: table,
+    activeMode: now.mode,
+    fixedSpeed: now.held,
+    fanLevel: now.level,
+    fans: state.fans,
+    temperatures: state.temperatures,
+    profiles: state.profiles,
+    limit: state.limit,
+    driverPresent: state.driverPresent,
+    elevated: state.elevated,
+    problems: state.problems,
   );
 }
 
@@ -608,6 +715,18 @@ CoolingState setFanMode(RawHw hw, int mode) {
   if (block != null) throw HwException(block);
   hw.driverIo(_tableCode(before.ec), _presetFor(before, mode));
   return readCooling(hw, null);
+}
+
+/// [setFanMode] for a mode that was chosen in an earlier run: only when the
+/// firmware still supplies the very preset that was read back then.
+CoolingState putFanModeBack(RawHw hw, FanChoice choice) {
+  if (!choice.listedBy(readCooling(hw, null))) {
+    throw HwException(
+      'The firmware no longer lists ${choice.label} as it was when you chose '
+      'it, so nothing was changed',
+    );
+  }
+  return setFanMode(hw, choice.mode);
 }
 
 /// The lowest and highest level Ember will hold the fans at. Intel's own
@@ -698,4 +817,16 @@ CoolingState applyPowerProfile(RawHw hw, String name) {
     );
   }
   return after;
+}
+
+/// [applyPowerProfile] for a preset that was chosen in an earlier run: only
+/// when the firmware still lists it with the same figures.
+CoolingState putPowerBack(RawHw hw, PowerChoice choice) {
+  if (!choice.listedBy(readCooling(hw, null))) {
+    throw HwException(
+      'The firmware no longer lists ${choice.label} with the figures it had '
+      'when you chose it, so nothing was changed',
+    );
+  }
+  return applyPowerProfile(hw, choice.name);
 }

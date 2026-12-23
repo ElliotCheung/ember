@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ember/app_settings.dart';
+import 'package:ember/hw/raw.dart';
 import 'package:ember/hw/sim.dart';
 import 'package:ember/screen/des.dart';
 import 'package:ember/screen/link.dart';
@@ -143,7 +144,7 @@ void main() {
     expect(feed.show(image).state, ScreenState.looking);
     expect(sim.opens, 0);
     expect(sim.received, 0);
-    // Plugged in later: found after the short rest between looks.
+    // Plugged in later: found at the next look.
     sim.attached = true;
     final states = [for (var i = 0; i < 4; i++) feed.show(image).state];
     expect(states.last, ScreenState.showing);
@@ -274,6 +275,89 @@ void main() {
         expect(sim.lit, isFalse);
         expect(File(status).existsSync(), isFalse);
       });
+    });
+
+    testWidgets('with no screen it only looks: nothing is read or drawn, and '
+        'the status is written no faster than the window needs', (
+      tester,
+    ) async {
+      final sim = SimScreen(attached: false);
+      final backend = _CountingBackend();
+      final status = '${folder.path}/screen-status.json';
+      var asked = 0;
+      final runner = ScreenRunner(
+        backend: backend,
+        output: InlineOutput(sim),
+        settings: () => AppSettings.memory(screenOn: true),
+        host: 'PHANTOM',
+        statusPath: status,
+        systemDark: () => false,
+        addresses: () async {
+          asked++;
+          return const [];
+        },
+      );
+      await tester.runAsync(() async {
+        expect(await runner.tick(), isTrue);
+        expect(readScreenStatus(status)!.state, ScreenState.looking);
+        final first = File(status).readAsStringSync();
+        for (var i = 0; i < 5; i++) {
+          expect(await runner.tick(), isTrue);
+        }
+        expect(File(status).readAsStringSync(), first, reason: 'no news');
+        expect(backend.calls, 0);
+        expect(asked, 0);
+        expect(runner.shown, isNull);
+        expect(runner.pace, const Duration(seconds: 10));
+        // A look has to fall well inside the time after which the window
+        // takes the program for gone.
+        expect(runner.pace, lessThan(const Duration(seconds: 15)));
+
+        // Plugged in: the next look draws at once, and says so at once.
+        sim.attached = true;
+        await runner.tick();
+        expect(runner.last!.state, ScreenState.showing);
+        expect(readScreenStatus(status)!.state, ScreenState.showing);
+        expect(runner.pace, const Duration(seconds: 2));
+
+        // A new picture is not news; only that it is still showing is.
+        final showing = File(status).readAsStringSync();
+        await runner.tick();
+        expect(File(status).readAsStringSync(), showing);
+
+        // Pulled out: said at once, and looked for again soon.
+        sim.attached = false;
+        for (
+          var i = 0;
+          i < 5 && runner.last!.state == ScreenState.showing;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          await runner.tick();
+        }
+        expect(runner.last!.state, ScreenState.problem);
+        expect(readScreenStatus(status)!.state, ScreenState.problem);
+        expect(runner.pace, const Duration(seconds: 6));
+        final calls = backend.calls;
+        await runner.tick();
+        expect(runner.last!.state, ScreenState.looking);
+        expect(backend.calls, calls);
+
+        // Asked to close: no word is left behind, and none follows.
+        runner.leave();
+        await runner.tick();
+        expect(File(status).existsSync(), isFalse);
+      });
+    });
+
+    test('looking from the second isolate answers, helper or not', () async {
+      // Here there is no helper to load: a problem in words, not a wait.
+      final output = IsolateOutput();
+      final found = await output.look().timeout(const Duration(seconds: 20));
+      expect(found.state, ScreenState.problem);
+      expect(found.width, isNull);
+      await output.close();
+      expect((await output.look()).state, ScreenState.looking);
     });
 
     test('an old status means the program is not running', () {
@@ -523,6 +607,19 @@ void main() {
     );
     expect(at({'state': 4, 'protocol': 2}).remote, isFalse);
   });
+}
+
+class _CountingBackend extends SimBackend {
+  int calls = 0;
+  @override
+  Future<T> run<A, T>(
+    T Function(RawHw hw, A argument) task,
+    A argument, {
+    Duration? timeout,
+  }) {
+    calls++;
+    return super.run(task, argument, timeout: timeout);
+  }
 }
 
 class _BigScreen implements ScreenBus, ScreenLink {

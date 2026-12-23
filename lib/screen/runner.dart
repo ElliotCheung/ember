@@ -106,6 +106,9 @@ ScreenStatus? _status(String text, Duration fresh, DateTime? now) {
 /// The part of Ember that keeps the USB screen showing this computer's
 /// numbers. It runs as the signed-in person, with no window, and only
 /// reads: it never changes a fan, a light or a setting.
+///
+/// While there is no screen it only looks for one: nothing is read from the
+/// computer and no picture is drawn.
 class ScreenRunner {
   final Backend backend;
   final ScreenOutput output;
@@ -151,8 +154,21 @@ class ScreenRunner {
   /// The picture last drawn, for the tests.
   PanelData? shown;
 
-  /// Draws and sends one picture. False once the screen has been switched
-  /// off in the window: the screen is dark and this program should end.
+  /// A screen is there and took the last picture.
+  bool _found = false;
+
+  /// How long from one step to the next: a picture every two seconds while
+  /// a screen shows them, a look every ten while there is none, and a
+  /// little sooner after a screen that is there would not talk.
+  Duration get pace => _found
+      ? const Duration(seconds: 2)
+      : last?.state == ScreenState.problem
+      ? const Duration(seconds: 6)
+      : const Duration(seconds: 10);
+
+  /// Draws and sends one picture, or looks for a screen to send one to.
+  /// False once the screen has been switched off in the window: the screen
+  /// is dark and this program should end.
   Future<bool> tick() async {
     final now = settings();
     // Only a file that was read and says off ends the screen. One that
@@ -161,6 +177,24 @@ class ScreenRunner {
       await output.close();
       _report(null);
       return false;
+    }
+    if (!_found) {
+      ScreenStatus found;
+      try {
+        found = await output.look();
+      } on Object catch (error) {
+        found = ScreenStatus(ScreenState.problem, problem: '$error');
+      }
+      final width = found.width, height = found.height;
+      if (width == null || height == null) {
+        // The load's last two minutes are not known when one is found.
+        _load.clear();
+        _report(last = found);
+        return true;
+      }
+      // Drawn at the size this screen takes, starting at once.
+      _width = width;
+      _height = height;
     }
     ScreenStatus status;
     try {
@@ -189,24 +223,14 @@ class ScreenRunner {
         ThemeChoice.light => false,
         ThemeChoice.system => systemDark(),
       };
-      Future<ScreenStatus> send() async => output.show(
+      status = await output.show(
         await renderPanel(data, dark: dark, width: _width, height: _height),
         width: _width,
         height: _height,
         brightness: now.screenBrightness,
         flipped: now.screenFlipped,
       );
-      status = await send();
-      // The screen that was found takes another size of picture: draw
-      // that size from now on, starting at once.
-      final width = status.width, height = status.height;
-      if (width != null &&
-          height != null &&
-          (width != _width || height != _height)) {
-        _width = width;
-        _height = height;
-        status = await send();
-      }
+      _found = status.state == ScreenState.showing;
     } on Object catch (error) {
       status = ScreenStatus(ScreenState.problem, problem: '$error');
     }
@@ -214,31 +238,58 @@ class ScreenRunner {
     return true;
   }
 
+  /// Takes the status file away, because this program is ending: the window
+  /// then knows at once that nobody is drawing.
+  void leave() {
+    _report(null);
+    _left = true;
+  }
+
+  bool _left = false;
+
+  /// The window takes a status older than fifteen seconds for a program
+  /// that is not running, so one that has not changed is written again
+  /// after this long, and no sooner.
+  static const _again = Duration(seconds: 8);
+  String? _written;
+  final _sinceWritten = Stopwatch();
+
   void _report(ScreenStatus? status) {
     final path = statusPath;
-    if (path == null) return;
+    if (path == null || _left) return;
     try {
       final file = File(path);
       if (status == null) {
+        _written = null;
         if (file.existsSync()) file.deleteSync();
         return;
       }
+      // How many bytes the last picture took changes every time and is not
+      // news.
+      final standing = jsonEncode(status.toJson()..remove('sent'));
+      if (standing == _written && _sinceWritten.elapsed < _again) return;
       // Whole or not at all: the window reads this file as it is written.
+      // It is worth nothing after a power cut, so the disk is not hurried.
       writeFileWhole(
         path,
         jsonEncode({
           ...status.toJson(),
           'at': DateTime.now().toIso8601String(),
         }),
+        flush: false,
       );
+      _written = standing;
+      _sinceWritten
+        ..reset()
+        ..start();
     } on Object {
       // The window then says the screen program is not running; the screen
       // itself is unaffected.
     }
   }
 
-  /// Runs until the screen is switched off, a picture every two seconds
-  /// and never two at once. With [stopAfter], ends after that many.
+  /// Runs until the screen is switched off, one step every [pace] and never
+  /// two at once. With [stopAfter], ends after that many.
   Future<void> run({int? stopAfter}) async {
     var done = 0;
     while (true) {
@@ -246,7 +297,6 @@ class ScreenRunner {
       if (!await tick()) return;
       if (stopAfter != null && ++done >= stopAfter) return;
       final spent = DateTime.now().difference(started);
-      const pace = Duration(seconds: 2);
       if (spent < pace) await Future<void>.delayed(pace - spent);
     }
   }

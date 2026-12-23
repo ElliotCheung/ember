@@ -307,7 +307,7 @@ void main() {
       expect(report, contains('hardware report'));
       expect(report, contains('How long this computer took to answer'));
       expect(report, contains('fan mode: 2 times'));
-      expect(report, contains('1 without an answer'));
+      expect(report, contains(', 1 failed'));
     });
   });
 }

@@ -75,6 +75,10 @@ class CoolingPage extends StatelessWidget {
                   const SizedBox(height: 12),
                 ],
                 StaleNote(hub),
+                if (hub.lastChoice case final last?) ...[
+                  _lastChoice(context, state, last),
+                  const SizedBox(height: 12),
+                ],
                 // A new reading builds these numbers again, not the page.
                 ValueListenableBuilder<Reading>(
                   valueListenable: hub.readingNow,
@@ -98,6 +102,79 @@ class CoolingPage extends StatelessWidget {
       );
     },
   );
+
+  /// The computer is on other settings than were last chosen here, as after
+  /// a restart. Ember says so and offers them; it never applies them itself.
+  Widget _lastChoice(
+    BuildContext context,
+    CoolingState state,
+    LastChoice last,
+  ) {
+    final mode = state.activeMode;
+    final now = [
+      if (hub.choices?.fanChoice != null && !state.fixedSpeed)
+        mode == null
+            ? 'the fans follow none of the firmware\'s modes'
+            : 'the fans are on ${fanModeName(mode)}',
+      if (hub.choices?.powerChoice != null)
+        switch (state.activeProfile) {
+          null => 'processor power matches no preset',
+          final profile => 'processor power is on ${profile.label}',
+        },
+    ].join(' and ');
+    return Notice(
+      key: const ValueKey('last-choice'),
+      title: const Text(
+        'This NUC is not on the settings you last chose in Ember.',
+      ),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Now $now.'
+            '${last.possible ? ' You last chose ${last.names}.' : ''} '
+            'A restart does this: the NUC starts from its BIOS settings.'
+            '${last.gone.isEmpty ? '' : ' You also chose ${last.gone.join(' and ')}, which the firmware no longer '
+                      'lists the way it did, so Ember does not offer it.'}',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (last.possible)
+                Button(
+                  key: const ValueKey('last-choice-put-back'),
+                  onPressed: hub.busy ? null : () => _putBack(context, last),
+                  child: Text('Put ${last.names} back'),
+                ),
+              Button(
+                key: const ValueKey('last-choice-forget'),
+                onPressed: hub.busy ? null : hub.forgetLastChoice,
+                child: const Text('Forget'),
+              ),
+            ],
+          ),
+        ],
+      ),
+      icon: AppIcons.info,
+    );
+  }
+
+  Future<void> _putBack(BuildContext context, LastChoice last) async {
+    final problem = await hub.putLastChoiceBack();
+    if (!context.mounted) return;
+    if (problem != null) {
+      showLastingProblem(
+        context,
+        'Your last settings were not all put back',
+        help: problem,
+        details: hub.tries.detailsOf(problem),
+      );
+    } else {
+      showToast(context, 'Back on ${last.names}');
+    }
+  }
 
   Widget _live(BuildContext context, CoolingState state, Reading reading) {
     final fans = reading.fans.isNotEmpty ? reading.fans : state.fans;
@@ -336,6 +413,7 @@ class CoolingPage extends StatelessWidget {
         content: Text(body),
         actions: [
           Button(
+            autofocus: true,
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
@@ -368,18 +446,14 @@ class CoolingPage extends StatelessWidget {
     final problem = await hub.chooseFanMode(mode);
     if (!context.mounted) return;
     if (problem != null) {
-      showLastingProblem(context, 'The fan mode did not change', help: problem);
-    } else if (hub.cooling?.activeMode == mode &&
-        hub.cooling?.fixedSpeed == false) {
-      showToast(context, 'The fans are on $name');
-    } else {
       showLastingProblem(
         context,
-        'The fan controller did not take $name',
-        help:
-            'Ember sent the preset, but the curve it read back is not that '
-            'one. Nothing else was changed.',
+        'The fan mode did not change',
+        help: problem,
+        details: hub.tries.detailsOf(problem),
       );
+    } else {
+      showToast(context, 'The fans are on $name');
     }
   }
 
@@ -401,6 +475,7 @@ class CoolingPage extends StatelessWidget {
         context,
         'Processor power did not change',
         help: problem,
+        details: hub.tries.detailsOf(problem),
       );
     } else {
       showToast(context, 'Processor power is on ${profile.label}');
@@ -455,6 +530,7 @@ class _FanLevelState extends State<_FanLevel> {
                 ),
                 actions: [
                   Button(
+                    autofocus: true,
                     onPressed: () => Navigator.pop(context, false),
                     child: const Text('Cancel'),
                   ),
@@ -473,7 +549,12 @@ class _FanLevelState extends State<_FanLevel> {
     final problem = await hub.holdFans(percent);
     if (!mounted) return;
     if (problem != null) {
-      showLastingProblem(context, 'The fans are not held', help: problem);
+      showLastingProblem(
+        context,
+        'The fans are not held',
+        help: problem,
+        details: hub.tries.detailsOf(problem),
+      );
     } else {
       showToast(context, 'The fans are held at $percent %');
     }
@@ -484,7 +565,12 @@ class _FanLevelState extends State<_FanLevel> {
     final problem = await hub.releaseFans();
     if (!mounted) return;
     if (problem != null) {
-      showLastingProblem(context, 'The fans are still held', help: problem);
+      showLastingProblem(
+        context,
+        'The fans are still held',
+        help: problem,
+        details: hub.tries.detailsOf(problem),
+      );
     } else {
       final mode = hub.cooling?.activeMode;
       showToast(

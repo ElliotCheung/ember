@@ -1,6 +1,6 @@
 ; The installer for Ember, built with Inno Setup 6 (jrsoftware.org).
 ;
-;   ISCC.exe /DAppVersion=0.3.2 installer\ember.iss
+;   ISCC.exe /DAppVersion=0.3.3 installer\ember.iss
 ;
 ; It copies the built app into Program Files, adds Start menu entries and an
 ; uninstaller, and nothing else: no driver, no service, no registry settings

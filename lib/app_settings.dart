@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'hw/cooling.dart';
+
 enum ThemeChoice { system, light, dark }
 
 /// Writes [text] to the file at [path] so that whoever reads that file sees
@@ -11,11 +13,15 @@ enum ThemeChoice { system, light, dark }
 /// file and moved over it. Another program reading the file at that moment
 /// makes Windows refuse the move, so it is tried a few times. Throws
 /// [FileSystemException] when it could not be done.
-void writeFileWhole(String path, String text) {
+///
+/// With [flush] Windows also puts the text on the disk before the move, so
+/// it survives the power going out. A file that only says how things stand
+/// this minute does not need that.
+void writeFileWhole(String path, String text, {bool flush = true}) {
   final file = File(path)..parent.createSync(recursive: true);
   final beside = File('$path.$pid.tmp');
   try {
-    beside.writeAsStringSync(text, flush: true);
+    beside.writeAsStringSync(text, flush: flush);
     for (var attempt = 0; ; attempt++) {
       try {
         beside.renameSync(file.path);
@@ -52,10 +58,11 @@ Map<String, dynamic>? readJsonFile(String path) {
 }
 
 /// The person's preferences, kept in `%LOCALAPPDATA%\Ember\settings.json`:
-/// the theme, where the desktop widget was last put, and whether and how
-/// the USB screen is used. Nothing about the NUC's own hardware is stored:
-/// the lights live in the firmware, and fan and power modes are read from
-/// the computer each time.
+/// the theme, where the desktop widget was last put, whether and how the
+/// USB screen is used, and the fan mode and power preset last chosen here.
+/// Those two are kept only to offer them again after a restart: what the
+/// computer is doing is read from it each time, and nothing kept here is
+/// ever applied by itself. A held fan level is never kept.
 class AppSettings extends ChangeNotifier {
   final String? path;
   ThemeChoice _theme;
@@ -67,6 +74,9 @@ class AppSettings extends ChangeNotifier {
   bool _screenOn;
   int _screenBrightness = 60;
   bool _screenFlipped = false;
+
+  FanChoice? _fanChoice;
+  PowerChoice? _powerChoice;
 
   /// What this program changed since it started. The window, the widget
   /// and the USB screen are separate programs sharing one file, so each
@@ -133,6 +143,22 @@ class AppSettings extends ChangeNotifier {
     _screenOn = json['screenOn'] == true;
     _screenBrightness = brightness is int ? brightness.clamp(10, 100) : 60;
     _screenFlipped = json['screenFlipped'] == true;
+    _fanChoice = switch (json['fanChoice']) {
+      {'mode': final int mode, 'preset': final String preset}
+          when mode >= 0 && mode < 3 =>
+        FanChoice(mode, preset),
+      _ => null,
+    };
+    _powerChoice = switch (json['powerChoice']) {
+      {
+        'name': final String name,
+        'pl1': final int pl1,
+        'pl2': final int pl2,
+        'tau': final int tau,
+      } =>
+        PowerChoice(name, pl1, pl2, tau),
+      _ => null,
+    };
   }
 
   /// Reads the file again, for a program that follows what another one
@@ -203,6 +229,30 @@ class AppSettings extends ChangeNotifier {
     _save('screenFlipped');
   }
 
+  /// The fan mode last chosen in Ember and read back; null when none was,
+  /// or when it was to be forgotten.
+  FanChoice? get fanChoice => _fanChoice;
+  set fanChoice(FanChoice? value) {
+    final now = _fanChoice;
+    if (value?.mode == now?.mode && value?.preset == now?.preset) return;
+    _fanChoice = value;
+    _save('fanChoice');
+  }
+
+  /// The power preset last chosen in Ember and read back, in the same way.
+  PowerChoice? get powerChoice => _powerChoice;
+  set powerChoice(PowerChoice? value) {
+    final now = _powerChoice;
+    if (value?.name == now?.name &&
+        value?.pl1 == now?.pl1 &&
+        value?.pl2 == now?.pl2 &&
+        value?.tau == now?.tau) {
+      return;
+    }
+    _powerChoice = value;
+    _save('powerChoice');
+  }
+
   Timer? _again;
   int _tries = 0;
 
@@ -244,6 +294,19 @@ class AppSettings extends ChangeNotifier {
         'screenOn': _screenOn,
         'screenBrightness': _screenBrightness,
         'screenFlipped': _screenFlipped,
+        'fanChoice': switch (_fanChoice) {
+          null => null,
+          final fan => {'mode': fan.mode, 'preset': fan.preset},
+        },
+        'powerChoice': switch (_powerChoice) {
+          null => null,
+          final power => {
+            'name': power.name,
+            'pl1': power.pl1,
+            'pl2': power.pl2,
+            'tau': power.tau,
+          },
+        },
       };
       for (final changed in _changed) {
         final value = mine[changed];
