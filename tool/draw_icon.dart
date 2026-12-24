@@ -1,9 +1,10 @@
-// Ember icon: a flame round a glowing coal.
-// Drawn the way a marker would put it on a clay tile: plain shapes and a
-// few lines, steady but not ruled, that swell a little and start and end
-// lightly. The hand is seeded, so every run draws the same icon. Each size
-// is drawn from the same 256-unit geometry, with a heavier line and less
-// detail when small.
+// Ember icon: a coal, and the flame it gives as one open pen line.
+// Drawn as Palimpsest's and Platen's are: one clay shape and one pen line on
+// a pale tile. The hand cuts the clay and runs a felt pen over it: plain
+// shapes and a line, steady but not ruled, that swells a little and starts
+// and ends lightly. It is seeded, so every run draws the same icon. Each
+// size is drawn from the same 256-unit geometry, with a heavier line
+// when small.
 //
 // Usage, from the repository root (it draws with Flutter's own canvas, so it runs
 // through the test runner and needs nothing else installed):
@@ -22,60 +23,43 @@ import 'dart:ui';
 import 'package:ember/ui/hand.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _ground = Color(0xFFC96A4B);
-const _paper = Color(0xFFFFFDFA);
-const _ochre = Color(0xFFE3B657);
+const _tileColor = Color(0xFFF4F2EC);
+const _clay = Color(0xFFD98466);
+const _ink = Color(0xFF1F1E1B);
 
 /// Every size Windows asks for at 100–200% scale.
 const _sizes = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
 
 Paint _fill(Color color) => Paint()..color = color;
 
-/// The tile every stroke sits on.
-void _tile(Canvas canvas, Hand hand, double s) {
+/// The tile every stroke sits on: pale, so the clay shape and the pen line
+/// are the whole picture.
+void _tile(Canvas canvas, Hand hand) {
   final tile = Path()
     ..addRRect(RRect.fromLTRBR(10, 10, 246, 246, const Radius.circular(60)));
-  final cut = hand.shape(tile);
-  canvas.drawPath(cut, _fill(_ground));
+  canvas.drawPath(hand.shape(tile), _fill(_tileColor));
 }
 
 void _draw(Canvas canvas, int size) {
   final s = size / 256.0;
   canvas.scale(s);
   final hand = Hand(7, 1.6);
-  // The marker never thins below a pixel and a half.
-  final pen = math.max(15.0, 1.5 / s);
-  _tile(canvas, hand, s);
+  // The pen never thins below a pixel and a half.
+  final pen = math.max(11.0, 1.5 / s);
+  _tile(canvas, hand);
 
-  // A flame in one stroke, from its tip round the bowl and back.
+  final coal = Path()
+    ..addOval(Rect.fromCircle(center: const Offset(108, 162), radius: 49));
+  canvas.drawPath(hand.shape(coal), _fill(_clay));
+
+  // Up through the coal to the tip, and down the far side, left open.
   final flame = Path()
-    ..moveTo(134, 40)
-    ..cubicTo(142, 84, 194, 106, 194, 156)
-    ..cubicTo(194, 194, 164, 218, 128, 218)
-    ..cubicTo(92, 218, 62, 194, 62, 156)
-    ..cubicTo(62, 122, 88, 108, 102, 82)
-    ..cubicTo(110, 68, 120, 54, 134, 40)
-    ..close();
-  // The coal at its heart.
-  Path coal(double grow) => Path()
-    ..moveTo(128, 122 - grow)
-    ..cubicTo(134, 144, 158 + grow, 152, 158 + grow, 174)
-    ..cubicTo(158 + grow, 192 + grow, 144, 202 + grow, 128, 202 + grow)
-    ..cubicTo(112, 202 + grow, 98 - grow, 192 + grow, 98 - grow, 174)
-    ..cubicTo(98 - grow, 158, 118, 146, 128, 122 - grow)
-    ..close();
-  final paper = _fill(_paper);
-  final ochre = _fill(_ochre);
-
-  // Large: the flame as a line round an ochre coal. Small: the line would
-  // close up, so the flame is cut out of paper and the coal sits on it.
-  if (size >= 48) {
-    canvas.drawPath(hand.line(flame, pen, from: 0.02, taper: 0.15), paper);
-    canvas.drawPath(hand.shape(coal(0)), ochre);
-  } else {
-    canvas.drawPath(hand.shape(flame), paper);
-    canvas.drawPath(hand.shape(coal(size > 24 ? 4 : 10)), ochre);
-  }
+    ..moveTo(116, 214)
+    ..cubicTo(80, 192, 76, 148, 106, 118)
+    ..cubicTo(126, 94, 140, 74, 138, 40)
+    ..cubicTo(156, 78, 198, 108, 198, 156)
+    ..cubicTo(198, 184, 184, 204, 162, 214);
+  canvas.drawPath(hand.line(flame, pen, taper: 0.25), _fill(_ink));
 }
 
 Future<Uint8List> _png(int size) async {
