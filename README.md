@@ -45,9 +45,10 @@ does that**, so it asks before it closes. Read [docs/fan-level.md](docs/fan-leve
 
 ## Installing
 
-Run `Ember-<version>-setup.exe`. It asks for administrator rights, because Ember itself needs them
-for the lights and the fans. It installs no driver or service, changes no setting of the computer,
-and leaves NUC Software Studio as it is.
+On GitHub, open **Actions** and the latest green *Windows build*, and download **Ember-setup** (or
+**Ember-windows-x64**, to unzip anywhere). Run the `Ember-<version>-setup.exe` in it. It asks for
+administrator rights, because Ember itself needs them for the lights and the fans. It installs no
+driver or service, changes no setting of the computer, and leaves NUC Software Studio as it is.
 
 **To update**, run a newer setup over it, with Ember and its widget closed. Your preferences stay,
 also when Ember is uninstalled.
