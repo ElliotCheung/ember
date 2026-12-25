@@ -89,7 +89,7 @@ class Hub extends ChangeNotifier {
   /// [triesPath] is the file the list of changes is kept in, if any.
   Hub(
     this.backend, {
-    this.version = '0.3.3',
+    this.version = '0.3.4',
     this.readOnly = false,
     this.choices,
     String? triesPath,

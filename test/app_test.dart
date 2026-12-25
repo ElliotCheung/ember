@@ -400,7 +400,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.3.3 hardware report'));
+    expect(text.data, contains('Ember 0.3.4 hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);
