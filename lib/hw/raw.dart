@@ -46,7 +46,7 @@ class HwTimeout extends HwException {
 ///
 /// Two implementations: [NativeHw] talks to the real firmware and driver
 /// through the app's DLL, and `SimHw` is a pretend NUC for the demo mode and
-/// the tests. Everything above this line is the same for both.
+/// the tests. Everything above them is the same for both.
 abstract class RawHw {
   /// Whether the app runs as administrator.
   bool get elevated;

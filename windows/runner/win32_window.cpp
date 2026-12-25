@@ -21,7 +21,7 @@ constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 /// DWMWA_CAPTION_COLOR, defined here for SDKs older than 10.0.22000.0.
 constexpr DWORD kDwmCaptionColor = 35;
 
-/// The app's chrome surface (ui/theme.dart, chromeColor) for each theme.
+/// The app's chrome surface (paper_clay's chromeColor) for each theme.
 constexpr COLORREF kChromeLight = RGB(0xF4, 0xF2, 0xEC);
 constexpr COLORREF kChromeDark = RGB(0x1C, 0x1B, 0x19);
 

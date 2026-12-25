@@ -281,12 +281,13 @@ struct Firmware {
   }
 };
 
-// The first property of a method signature that is not WMI's own.
+// One parameter of a firmware method, as its signature names it.
 struct Parameter {
   std::wstring name;
   CIMTYPE type = CIM_EMPTY;
 };
 
+// Every property of a method signature that is not WMI's own.
 std::vector<Parameter> Parameters(IWbemClassObject* signature) {
   std::vector<Parameter> out;
   if (signature == nullptr) return out;

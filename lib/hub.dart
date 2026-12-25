@@ -348,9 +348,11 @@ class Hub extends ChangeNotifier {
     await _letGo(null);
   }
 
+  /// The entry for letting go in the list of changes.
+  Try? _guardTry;
+
   /// Hands the fans back to the firmware. When that fails it is tried again
   /// at the next reading, for as long as the level is held.
-  Try? _guardTry;
   Future<void> _letGo(int? celsius) async {
     _lettingGo = true;
     String? problem;

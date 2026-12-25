@@ -61,7 +61,8 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // Window frame: the app's light or dark choice.
+  // What the app asks of its window, from the title bar's tint to closing it,
+  // and what it is told about it: see lib/ui/window_frame.dart.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
 };

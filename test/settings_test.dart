@@ -1,6 +1,7 @@
 // The settings file is shared by the window, the desktop widget and the USB
 // screen's program. These check that none of them ever reads half a file,
 // loses another's change, or takes an unreadable file for "everything off".
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -136,7 +137,7 @@ void main() {
 
     var reads = 0, unreadable = 0, wrong = 0;
     var done = false;
-    unawaited_(other.whenComplete(() => done = true));
+    unawaited(other.whenComplete(() => done = true));
     var brightness = 10;
     while (!done) {
       // The window keeps changing its own setting...
@@ -171,5 +172,3 @@ void main() {
     expect(end.screenFlipped, (times - 1).isEven);
   });
 }
-
-void unawaited_(Future<void> future) {}

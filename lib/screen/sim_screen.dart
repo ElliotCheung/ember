@@ -17,9 +17,9 @@ class SimScreen implements ScreenBus {
   /// The newer model answers a hello; the first one stays silent.
   final bool answersHello;
 
-  /// Refuse this many opens with flow control, as a screen that will not
-  /// talk that way would.
-  bool deafToFlow;
+  /// Takes nothing while flow control is on, as a screen that will not talk
+  /// that way would.
+  final bool deafToFlow;
 
   SimScreen({
     this.kind = ScreenKind.small,
