@@ -7,6 +7,9 @@ import 'package:flutter/widgets.dart';
 import '../hw/monitor.dart';
 import 'theme.dart';
 
+/// One of this computer's addresses, and what its network is called.
+typedef NetAddress = ({String name, String address});
+
 /// Everything the USB screen shows, gathered in one place so the same
 /// picture can be drawn for the screen, for the preview and in the tests.
 class PanelData {
@@ -21,7 +24,7 @@ class PanelData {
   final Map<String, dynamic> session;
 
   /// This computer's addresses, the ones worth reaching it by.
-  final List<({String name, String address})> addresses;
+  final List<NetAddress> addresses;
 
   const PanelData({
     required this.host,

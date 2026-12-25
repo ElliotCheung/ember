@@ -7,6 +7,7 @@ import '../app_settings.dart';
 import '../hw/raw.dart';
 import 'link.dart';
 import 'output.dart';
+import 'png.dart';
 import 'runner.dart';
 import 'sim_screen.dart';
 
@@ -37,12 +38,7 @@ Future<void> runScreen(
     settings: () => kept..reload(),
     host: Platform.localHostname,
     statusPath: demo ? null : screenStatusPath,
-    addresses: demo
-        ? () async => const [
-            (name: 'Tailscale', address: '100.101.4.7'),
-            (name: 'Ethernet', address: '192.168.1.20'),
-          ]
-        : null,
+    addresses: demo ? () async => pretendAddresses : null,
   );
   // Asked to close, as the installer does before it replaces the files:
   // leave the screen dark, not showing numbers that have stopped moving.
@@ -56,7 +52,8 @@ Future<void> runScreen(
   await runner.run(stopAfter: dump != null && sim != null ? 3 : null);
   if (dump != null && sim != null) {
     final kind = sim.kind;
-    await writePng(sim.rgba(), kind.width, kind.height, dump);
+    final png = encodePng(sim.rgba(), kind.width, kind.height);
+    File(dump).writeAsBytesSync(png);
   }
   await output.close();
   listener.dispose();

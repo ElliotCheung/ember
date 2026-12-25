@@ -6,7 +6,6 @@ import 'package:fluent_ui/fluent_ui.dart';
 import '../../app_settings.dart';
 import '../../hub.dart';
 import '../../hw/monitor.dart';
-import '../../hw/raw.dart';
 import '../../screen/control.dart';
 import '../../screen/link.dart';
 import '../../screen/runner.dart';
@@ -14,14 +13,6 @@ import '../../screen/turing.dart';
 import '../screen_panel.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-
-Map<String, dynamic> _session(RawHw hw, void _) {
-  try {
-    return hw.session();
-  } on HwException {
-    return const {};
-  }
-}
 
 /// The small USB screen: a 3.5-inch display on a data cable that shows this
 /// computer's numbers with no video signal, so it goes on working while the
@@ -40,7 +31,7 @@ class _ScreenPageState extends State<ScreenPage> {
   Timer? _timer;
   ScreenStatus? _status;
   Map<String, dynamic> _sessionNow = const {};
-  var _addresses = const <({String name, String address})>[];
+  var _addresses = const <NetAddress>[];
   bool _busy = false;
 
   @override
@@ -86,12 +77,9 @@ class _ScreenPageState extends State<ScreenPage> {
 
   /// What the preview needs beyond the monitor's numbers.
   Future<void> _surroundings() async {
-    final session = await widget.hub.backend.run(_session, null);
+    final session = await widget.hub.backend.run(readSession, null);
     final addresses = widget.hub.demo
-        ? const [
-            (name: 'Tailscale', address: '100.101.4.7'),
-            (name: 'Ethernet', address: '192.168.1.20'),
-          ]
+        ? pretendAddresses
         : await localAddresses();
     if (!mounted) return;
     setState(() {

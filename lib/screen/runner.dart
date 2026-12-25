@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:fluent_ui/fluent_ui.dart' show ThemeMode;
-import 'package:flutter/foundation.dart';
 
 import '../app_settings.dart';
 import '../hw/cooling.dart';
@@ -14,7 +13,9 @@ import '../ui/screen_panel.dart';
 import 'output.dart';
 import 'turing.dart';
 
-Map<String, dynamic> _session(RawHw hw, void _) {
+/// How the person is signed in, as [RawHw.session] says it; empty when Windows
+/// does not say.
+Map<String, dynamic> readSession(RawHw hw, void _) {
   try {
     return hw.session();
   } on HwException {
@@ -35,8 +36,8 @@ EcKind _fansReadable(RawHw hw, void _) {
 
 /// This computer's addresses on its networks, Tailscale's first: what to
 /// type to reach it from somewhere else.
-Future<List<({String name, String address})>> localAddresses() async {
-  final found = <({String name, String address})>[];
+Future<List<NetAddress>> localAddresses() async {
+  final found = <NetAddress>[];
   try {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
@@ -54,9 +55,15 @@ Future<List<({String name, String address})>> localAddresses() async {
   } on Object {
     // No list of networks: the picture says there is no address.
   }
-  int rank(({String name, String address}) a) => a.name == 'Tailscale' ? 0 : 1;
+  int rank(NetAddress a) => a.name == 'Tailscale' ? 0 : 1;
   return found..sort((a, b) => rank(a).compareTo(rank(b)));
 }
+
+/// The addresses of the pretend NUC.
+const pretendAddresses = <NetAddress>[
+  (name: 'Tailscale', address: '100.101.4.7'),
+  (name: 'Ethernet', address: '192.168.1.20'),
+];
 
 /// Where the screen program leaves word of how it is doing, for the
 /// window to show: `screen-status.json` beside the settings.
@@ -95,7 +102,7 @@ class ScreenRunner {
   final String? statusPath;
   final String host;
   final bool Function() systemDark;
-  final Future<List<({String name, String address})>> Function() addresses;
+  final Future<List<NetAddress>> Function() addresses;
   final DateTime Function() clock;
 
   ScreenRunner({
@@ -105,7 +112,7 @@ class ScreenRunner {
     required this.host,
     this.statusPath,
     bool Function()? systemDark,
-    Future<List<({String name, String address})>> Function()? addresses,
+    Future<List<NetAddress>> Function()? addresses,
     DateTime Function()? clock,
   }) : systemDark =
            systemDark ??
@@ -120,7 +127,7 @@ class ScreenRunner {
 
   EcKind? _ec;
   final _load = <double>[];
-  var _addresses = const <({String name, String address})>[];
+  var _addresses = const <NetAddress>[];
   int _ticks = 0;
   ScreenStatus? last;
 
@@ -191,7 +198,7 @@ class ScreenRunner {
         now: clock(),
         reading: reading,
         load: List.of(_load),
-        session: await backend.run(_session, null, timeout: patience),
+        session: await backend.run(readSession, null, timeout: patience),
         addresses: _addresses,
       );
       final dark = switch (now.theme) {
@@ -276,28 +283,4 @@ class ScreenRunner {
       if (spent < pace) await Future<void>.delayed(pace - spent);
     }
   }
-}
-
-/// Writes a picture of red, green, blue, alpha bytes as a PNG file.
-Future<void> writePng(
-  Uint8List rgba,
-  int width,
-  int height,
-  String path,
-) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(rgba);
-  final descriptor = ui.ImageDescriptor.raw(
-    buffer,
-    width: width,
-    height: height,
-    pixelFormat: ui.PixelFormat.rgba8888,
-  );
-  final codec = await descriptor.instantiateCodec();
-  final frame = await codec.getNextFrame();
-  final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-  frame.image.dispose();
-  codec.dispose();
-  descriptor.dispose();
-  buffer.dispose();
-  File(path).writeAsBytesSync(png!.buffer.asUint8List());
 }
