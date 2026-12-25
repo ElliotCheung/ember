@@ -7,6 +7,7 @@ import 'package:ember/hw/monitor.dart';
 import 'package:ember/hw/raw.dart';
 import 'package:ember/hw/report.dart';
 import 'package:ember/hw/sim.dart';
+import 'package:ember/version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -605,7 +606,7 @@ void main() {
 
   test('the hardware report reads and never writes', () {
     final hw = _Recording(SimHw());
-    final report = buildReport(hw, '0.3.4');
+    final report = buildReport(hw, appVersion);
     expect(report, contains('PlatformCapabilityReport'));
     expect(report, contains('preset Quiet: 00 01 00 01'));
     expect(report, contains('BALANCED: PL1 45 W'));
@@ -617,7 +618,7 @@ void main() {
     expect(hw.writes, isEmpty);
     expect((hw.inner as SimHw).log, isEmpty);
     expect(
-      buildReport(SimHw(hasFirmware: false, driverPresent: false), '0.3.4'),
+      buildReport(SimHw(hasFirmware: false, driverPresent: false), appVersion),
       contains('failed'),
     );
   });

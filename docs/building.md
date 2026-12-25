@@ -52,8 +52,7 @@ It has not been run on a NUC.
 ## A release
 
 A release is a `v*` tag on `main`. First write its notes as `docs/releases/<tag>.md`, and set the
-version in `pubspec.yaml`, `lib/version.dart`, `lib/hub.dart` and the example at the head of
-`installer/ember.iss`; two tests name it too (`test/app_test.dart`, `test/hw_test.dart`).
+version in `pubspec.yaml` and `lib/version.dart`. A test holds the two together.
 
 ## Where things are
 

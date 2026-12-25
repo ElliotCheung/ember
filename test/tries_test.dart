@@ -138,7 +138,7 @@ void main() {
 
   test('the file holds this run and the one before, and no more', () async {
     Future<Tries> run(String what, String? problem) async {
-      final tries = Tries(path: path, version: '0.3.2');
+      final tries = Tries(path: path);
       tries.end(tries.begin(what), problem);
       await tries.flush();
       return tries;
@@ -161,7 +161,7 @@ void main() {
     expect(folder.listSync(), hasLength(1), reason: 'nothing left beside it');
 
     // A run that changes nothing leaves the last list where it is.
-    final idle = Tries(path: path, version: '0.3.2');
+    final idle = Tries(path: path);
     expect(await idle.readBefore(), contains('third'));
     expect(File(path).readAsStringSync(), text);
   });

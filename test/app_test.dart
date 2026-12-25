@@ -7,6 +7,7 @@ import 'package:ember/screen/control.dart';
 import 'package:ember/ui/desk_widget.dart';
 import 'package:ember/ui/widgets/case_picture.dart';
 import 'package:ember/ui/widgets/fan_art.dart';
+import 'package:ember/version.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -400,7 +401,7 @@ void main() {
     final text = tester.widget<SelectableText>(
       find.byKey(const ValueKey('report-text')),
     );
-    expect(text.data, contains('Ember 0.3.4 hardware report'));
+    expect(text.data, contains('Ember $appVersion hardware report'));
     expect(text.data, contains('== Lights =='));
     expect(sim.log, isEmpty);
     await finish(tester);

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'app_settings.dart';
+import 'version.dart';
 
 /// One change Ember asked the computer for, and what came of it.
 class Try {
@@ -68,11 +69,10 @@ String withoutNames(String text, {Map<String, String>? environment}) {
 /// computer has stopped. The file holds this run and the run before it.
 class Tries {
   final String? path;
-  final String version;
   final DateTime Function() _clock;
   final DateTime started;
 
-  Tries({this.path, this.version = '', DateTime Function()? clock})
+  Tries({this.path, DateTime Function()? clock})
     : _clock = clock ?? DateTime.now,
       started = (clock ?? DateTime.now)() {
     if (path != null) _loaded = _load();
@@ -130,9 +130,7 @@ class Tries {
   /// change failed with those words.
   String? detailsOf(String problem) {
     for (final one in _all.reversed) {
-      if (one._told == problem) {
-        return '$one${version.isEmpty ? '' : '\nEmber $version'}';
-      }
+      if (one._told == problem) return '$one\nEmber $appVersion';
     }
     return null;
   }
@@ -167,7 +165,7 @@ class Tries {
     while (_dirty) {
       _dirty = false;
       final text = [
-        'Ember $version, changes tried in the run that started '
+        'Ember $appVersion, changes tried in the run that started '
             '${_stamp(started)}\n${describe()}',
         ?before,
       ].join('\n\n');

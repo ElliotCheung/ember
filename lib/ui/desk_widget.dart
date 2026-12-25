@@ -8,7 +8,6 @@ import '../hub.dart';
 import '../hw/cooling.dart';
 import '../hw/raw.dart';
 import '../launch.dart';
-import '../version.dart';
 import 'art_ink.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
@@ -31,11 +30,7 @@ class DeskWidgetApp extends StatefulWidget {
 }
 
 class _DeskWidgetAppState extends State<DeskWidgetApp> {
-  late final Hub _hub = Hub(
-    widget.backend,
-    version: appVersion,
-    readOnly: true,
-  );
+  late final Hub _hub = Hub(widget.backend, readOnly: true);
   late final WindowWatch _window;
 
   @override

@@ -10,6 +10,7 @@ import 'hw/raw.dart';
 import 'hw/report.dart';
 import 'hw/timings.dart';
 import 'tries.dart';
+import 'version.dart';
 
 /// Ember itself let go of a held fan level: why, and when.
 class GuardEvent {
@@ -68,7 +69,6 @@ class LastChoice {
 /// and always while a fan level is held.
 class Hub extends ChangeNotifier {
   final Backend backend;
-  final String version;
 
   /// A copy that only watches, such as the desktop widget: it never writes,
   /// so it leaves the fan guard to the main window.
@@ -89,7 +89,6 @@ class Hub extends ChangeNotifier {
   /// [triesPath] is the file the list of changes is kept in, if any.
   Hub(
     this.backend, {
-    this.version = '0.3.4',
     this.readOnly = false,
     this.choices,
     String? triesPath,
@@ -99,7 +98,7 @@ class Hub extends ChangeNotifier {
     this.reportTimeout = const Duration(seconds: 60),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now,
-       tries = Tries(path: triesPath, version: version, clock: clock);
+       tries = Tries(path: triesPath, clock: clock);
 
   LedState? leds;
   CoolingState? cooling;
@@ -763,10 +762,15 @@ class Hub extends ChangeNotifier {
   Future<String> report() async {
     String text;
     try {
-      text = await _run('hardware report', buildReport, version, reportTimeout);
+      text = await _run(
+        'hardware report',
+        buildReport,
+        appVersion,
+        reportTimeout,
+      );
     } on Object catch (error) {
       text =
-          'Ember $version hardware report\n'
+          'Ember $appVersion hardware report\n'
           'The computer could not be read: ${withoutNames(_plain(error))}';
     }
     final before = await tries.readBefore();

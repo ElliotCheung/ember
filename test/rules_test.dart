@@ -1,11 +1,12 @@
 // Ember's look comes from paper_clay's tokens. These keep it that way: the
 // drawings take the theme's ink, and no page grows a colour or a text size
-// of its own.
+// of its own. The version is held to one place too.
 import 'dart:io';
 
 import 'package:ember/hw/leds.dart';
 import 'package:ember/ui/art_ink.dart';
 import 'package:ember/ui/theme.dart';
+import 'package:ember/version.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,13 @@ void main() {
       );
       expect(ink, text, reason: '$brightness');
     }
+  });
+
+  test('one version', () {
+    expect(
+      File('pubspec.yaml').readAsStringSync(),
+      contains('\nversion: $appVersion+'),
+    );
   });
 
   test('no page has a colour or a text size of its own', () {

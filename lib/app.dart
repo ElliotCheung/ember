@@ -10,7 +10,6 @@ import 'ui/close_question.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 import 'ui/window_frame.dart';
-import 'version.dart';
 
 class EmberApp extends StatefulWidget {
   final AppSettings settings;
@@ -41,7 +40,6 @@ class EmberApp extends StatefulWidget {
 class _EmberAppState extends State<EmberApp> {
   late final Hub _hub = Hub(
     widget.backend,
-    version: appVersion,
     choices: widget.choices ?? widget.settings,
     triesPath: widget.triesPath,
   );
