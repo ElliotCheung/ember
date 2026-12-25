@@ -499,26 +499,25 @@ const Request* FindRequest(uint32_t code) {
   return nullptr;
 }
 
-std::wstring DriverPath() {
+// The path Windows opens a device by: the first one that is present under an
+// interface class, or with `id` that very device. Empty when there is none.
+std::wstring InterfacePath(const GUID& guid, const wchar_t* id = nullptr) {
   std::wstring path;
   const HDEVINFO set = ::SetupDiGetClassDevsW(
-      &kPerformanceDriver, nullptr, nullptr,
-      DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+      &guid, id, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
   if (set == INVALID_HANDLE_VALUE) return path;
   SP_DEVICE_INTERFACE_DATA item{};
   item.cbSize = sizeof(item);
-  if (::SetupDiEnumDeviceInterfaces(set, nullptr, &kPerformanceDriver, 0,
-                                    &item)) {
-    DWORD needed = 0;
-    ::SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &needed,
-                                       nullptr);
-    if (needed >= sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
-      std::vector<uint8_t> storage(needed);
+  if (::SetupDiEnumDeviceInterfaces(set, nullptr, &guid, 0, &item)) {
+    DWORD size = 0;
+    ::SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &size, nullptr);
+    if (size >= sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
+      std::vector<BYTE> buffer(size);
       auto* detail =
-          reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(storage.data());
+          reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
       detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-      if (::SetupDiGetDeviceInterfaceDetailW(set, &item, detail, needed,
-                                             nullptr, nullptr)) {
+      if (::SetupDiGetDeviceInterfaceDetailW(set, &item, detail, size, nullptr,
+                                             nullptr)) {
         path = detail->DevicePath;
       }
     }
@@ -526,6 +525,8 @@ std::wstring DriverPath() {
   ::SetupDiDestroyDeviceInfoList(set);
   return path;
 }
+
+std::wstring DriverPath() { return InterfacePath(kPerformanceDriver); }
 
 // ---------------------------------------------------------------------------
 // USB screen: a serial port, and only one that belongs to a screen
@@ -635,32 +636,6 @@ bool IsLargeScreenId(const std::wstring& id) {
   return Upper(id).find(L"VID_1CBE&PID_0050") != std::wstring::npos;
 }
 
-// The path of the device `id` under one interface class, or empty.
-std::wstring InterfacePath(const GUID& guid, const std::wstring& id) {
-  std::wstring path;
-  const HDEVINFO set = ::SetupDiGetClassDevsW(
-      &guid, id.c_str(), nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-  if (set == INVALID_HANDLE_VALUE) return path;
-  SP_DEVICE_INTERFACE_DATA item{};
-  item.cbSize = sizeof(item);
-  if (::SetupDiEnumDeviceInterfaces(set, nullptr, &guid, 0, &item)) {
-    DWORD size = 0;
-    ::SetupDiGetDeviceInterfaceDetailW(set, &item, nullptr, 0, &size, nullptr);
-    if (size >= sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W)) {
-      std::vector<BYTE> buffer(size);
-      auto* detail =
-          reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(buffer.data());
-      detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-      if (::SetupDiGetDeviceInterfaceDetailW(set, &item, detail, size, nullptr,
-                                             nullptr)) {
-        path = detail->DevicePath;
-      }
-    }
-  }
-  ::SetupDiDestroyDeviceInfoList(set);
-  return path;
-}
-
 // The USB devices of the screen's maker that are plugged in.
 std::vector<UsbDevice> UsbScreens() {
   std::vector<UsbDevice> devices;
@@ -710,13 +685,13 @@ std::vector<UsbDevice> UsbScreens() {
              name += std::wcslen(name) + 1) {
           GUID guid{};
           if (::CLSIDFromString(name, &guid) != NOERROR) continue;
-          std::wstring path = InterfacePath(guid, device.id);
+          std::wstring path = InterfacePath(guid, device.id.c_str());
           if (!path.empty()) device.paths.push_back(std::move(path));
         }
       }
       ::RegCloseKey(key);
     }
-    std::wstring plain = InterfacePath(kUsbDeviceInterface, device.id);
+    std::wstring plain = InterfacePath(kUsbDeviceInterface, device.id.c_str());
     if (!plain.empty()) device.paths.push_back(std::move(plain));
     devices.push_back(std::move(device));
   }
