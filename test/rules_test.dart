@@ -44,7 +44,7 @@ void main() {
     // Where raw values are allowed: the one file that names Ember's own,
     // and the USB screen's picture, which is drawn with no theme at all.
     const allowed = {'art_ink.dart', 'screen_panel.dart'};
-    final raw = RegExp(r'Color\(0x|Color\.fromARGB|fontSize\s*:');
+    final raw = RegExp(r'Color\((\w+ \? )?0x|Color\.fromARGB|fontSize\s*:');
     final found = <String>[];
     for (final file in Directory(
       'lib/ui',

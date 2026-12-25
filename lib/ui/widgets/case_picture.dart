@@ -567,14 +567,12 @@ class _BodyPainter extends CustomPainter {
     canvas.drawPath(
       art.shadow,
       Paint()
-        ..color = Color(dark ? 0x59000000 : 0x241F1E1B)
+        ..color = ArtInk.shadow(dark: dark)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
     );
-    Paint wash(int light, int night) =>
-        Paint()..color = Color(dark ? night : light);
-    canvas.drawPath(art.feet, wash(0xFF5F5B55, 0xFF22211F));
-    canvas.drawPath(art.lidFill, wash(0xFF98938A, 0xFF5D5A55));
-    canvas.drawPath(art.frontFill, wash(0xFF7E7971, 0xFF4A4743));
+    canvas.drawPath(art.feet, Paint()..color = ArtInk.feet(dark: dark));
+    canvas.drawPath(art.lidFill, Paint()..color = ArtInk.lid(dark: dark));
+    canvas.drawPath(art.frontFill, Paint()..color = ArtInk.front(dark: dark));
   }
 
   @override
@@ -595,7 +593,7 @@ class _LightPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _fit(canvas, size);
     final art = _Art.instance;
-    final unlit = Color(dark ? 0xFF2B2A28 : 0xFF57534D);
+    final unlit = ArtInk.unlit(dark: dark);
     final hasEyes = zones.any((zone) => zone.type == 3);
     for (final zone in zones) {
       final light = art.lights[zone.type]!;

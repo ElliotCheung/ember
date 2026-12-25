@@ -6,8 +6,9 @@ import 'theme.dart';
 ///
 /// Everything else comes from paper_clay's tokens. These are here because
 /// nothing there says them: the paper and the amber of the cooling
-/// drawings, and the colours the case's lights really are. A hex colour or
-/// a bare `fontSize` anywhere else in Ember is a mistake.
+/// drawings, the greys of the case, and the colours its lights really are. A
+/// hex colour or a bare `fontSize` anywhere else in Ember is a mistake, but
+/// for the USB screen's picture, which is drawn with no theme at all.
 abstract final class ArtInk {
   /// The ink line of every drawing: the theme's own ink, so a drawing and
   /// the words beside it are one colour.
@@ -25,6 +26,19 @@ abstract final class ArtInk {
   /// The thermometer's glass, behind the mercury.
   static Color glass({required bool dark}) => dark ? _glassDark : _glass;
   static const _glass = Color(0xFFF1EADB), _glassDark = Color(0x24F3F1EA);
+
+  /// The case: its lid, its front and its feet, the shadow under it, and a
+  /// light that is dark.
+  static Color lid({required bool dark}) =>
+      Color(dark ? 0xFF5D5A55 : 0xFF98938A);
+  static Color front({required bool dark}) =>
+      Color(dark ? 0xFF4A4743 : 0xFF7E7971);
+  static Color feet({required bool dark}) =>
+      Color(dark ? 0xFF22211F : 0xFF5F5B55);
+  static Color shadow({required bool dark}) =>
+      Color(dark ? 0x59000000 : 0x241F1E1B);
+  static Color unlit({required bool dark}) =>
+      Color(dark ? 0xFF2B2A28 : 0xFF57534D);
 
   /// What the two-colour lights on the case really show.
   static const ledBlue = Color(0xFF2E7DFF);
