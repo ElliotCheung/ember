@@ -70,7 +70,7 @@ class SimHw implements RawHw {
     ('LOW POWER', 28, 40, 8),
   ];
 
-  int _default(int zone, int indicator, ItemSpec item) => switch (item.kind) {
+  int _default(int zone, ItemSpec item) => switch (item.kind) {
     ItemKind.brightness => 80,
     ItemKind.behavior => zone == 2 ? 1 : 0,
     ItemKind.frequency => 4,
@@ -183,7 +183,7 @@ class SimHw implements RawHw {
           final item = _item(c[2], c[3]);
           if (item == null) return _answer(0xE4);
           return _answer(0, [
-            _values[(c[1], c[2], c[3])] ?? _default(c[1], c[2], item),
+            _values[(c[1], c[2], c[3])] ?? _default(c[1], item),
           ]);
         }
         return _answer(0xE1);

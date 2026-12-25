@@ -82,18 +82,13 @@ class AppSettings extends ChangeNotifier {
   /// writes only these over what is there now.
   final _changed = <String>{};
 
-  AppSettings._(
-    this.path,
-    this._theme, [
-    this._widgetAt,
-    this._screenOn = false,
-  ]);
+  AppSettings._(this.path, this._theme, [this._screenOn = false]);
 
   /// In-memory settings, for tests and when no profile folder exists.
   factory AppSettings.memory({
     ThemeMode theme = ThemeMode.system,
     bool screenOn = false,
-  }) => AppSettings._(null, theme, null, screenOn);
+  }) => AppSettings._(null, theme, screenOn);
 
   /// Where the settings file is, or null when Windows gives no profile
   /// folder.

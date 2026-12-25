@@ -185,10 +185,9 @@ class _Light {
   /// The lit shape, cut a little off its outline.
   final Path fill;
 
-  /// A part that shines with this light unless the firmware lists it as a
-  /// light of its own, [sharedWith]: the skull's eyes.
-  final Path? shared;
-  final int? sharedWith;
+  /// The skull's eyes, which shine with it unless the firmware lists them as
+  /// a light of their own.
+  final Path? eyes;
 
   /// Its outline and any detail, in ink.
   final Path ink;
@@ -207,8 +206,7 @@ class _Light {
     this.ring,
     this.reach,
     this.spread, {
-    this.shared,
-    this.sharedWith,
+    this.eyes,
   });
 }
 
@@ -489,8 +487,7 @@ class _Art {
       ring(skullBox.inflate(14), 41),
       skullBox.inflate(8),
       11,
-      shared: eyeFill,
-      sharedWith: 3,
+      eyes: eyeFill,
     );
     // The eyes are a light of their own on the cases that have them.
     final eyeBox = eyes.getBounds();
@@ -604,9 +601,7 @@ class _LightPainter extends CustomPainter {
       final light = art.lights[zone.type]!;
       final color = litColor(zone, single);
       final glow = color == null ? 0.0 : glowAt(zone, clock.value);
-      // The skull's eyes shine with it unless they are a light themselves.
-      final own = light.shared != null && !(light.sharedWith == 3 && hasEyes);
-      final parts = [light.fill, if (own) light.shared!];
+      final parts = [light.fill, if (!hasEyes) ?light.eyes];
       if (color != null && glow > 0.02) {
         final halo = Paint()
           ..color = color.withValues(alpha: 0.75 * glow)

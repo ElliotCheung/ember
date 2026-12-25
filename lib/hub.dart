@@ -201,19 +201,14 @@ class Hub extends ChangeNotifier {
     _queue = done.then<void>((_) {}, onError: (_) {});
     return done.then(
       (answer) {
-        _timed(what, asked.elapsed - waited, waited, true);
+        timings.add(what, asked.elapsed - waited, waited: waited, ok: true);
         return answer;
       },
       onError: (Object error, StackTrace trace) {
-        _timed(what, asked.elapsed - waited, waited, false);
+        timings.add(what, asked.elapsed - waited, waited: waited, ok: false);
         Error.throwWithStackTrace(error, trace);
       },
     );
-  }
-
-  void _timed(String what, Duration took, Duration waited, bool ok) {
-    // An answer can arrive after the window that asked has closed.
-    if (!_disposed) timings.add(what, took, waited: waited, ok: ok);
   }
 
   void _notify() {
@@ -420,9 +415,6 @@ class Hub extends ChangeNotifier {
     _seen = value;
     _retime();
   }
-
-  /// Whether readings are running.
-  bool get sampling => _timer != null;
 
   /// A pause longer than this leaves a hole in the load's last two minutes.
   static const _pause = Duration(seconds: 10);
@@ -801,7 +793,6 @@ class Hub extends ChangeNotifier {
     readingNow.dispose();
     loadNow.dispose();
     staleSeconds.dispose();
-    timings.dispose();
     super.dispose();
   }
 }

@@ -86,16 +86,15 @@ class Stat extends StatelessWidget {
   );
 }
 
-/// The recent past of one number, as a line.
+/// The recent past of a share in percent, as a line.
 class Sparkline extends StatelessWidget {
   final List<double> values;
-  final double max;
-  const Sparkline(this.values, {super.key, this.max = 100});
+  const Sparkline(this.values, {super.key});
   @override
   Widget build(BuildContext context) => SizedBox(
     height: 36,
     child: CustomPaint(
-      painter: _SparkPainter(values, max, context.accent, context.accentSoft),
+      painter: _SparkPainter(values, context.accent, context.accentSoft),
       size: Size.infinite,
     ),
   );
@@ -103,9 +102,8 @@ class Sparkline extends StatelessWidget {
 
 class _SparkPainter extends CustomPainter {
   final List<double> values;
-  final double max;
   final Color line, fill;
-  _SparkPainter(this.values, this.max, this.line, this.fill);
+  _SparkPainter(this.values, this.line, this.fill);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -119,7 +117,7 @@ class _SparkPainter extends CustomPainter {
       final y =
           size.height -
           2 -
-          (values[i] / max).clamp(0.0, 1.0) * (size.height - 4);
+          (values[i] / 100).clamp(0.0, 1.0) * (size.height - 4);
       i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
     }
     final area = Path.from(path)
@@ -141,10 +139,7 @@ class _SparkPainter extends CustomPainter {
   bool shouldRepaint(_SparkPainter old) =>
       // By what is in the list: a new list with the same numbers draws the
       // same line, and the same list with a number added does not.
-      !listEquals(old.values, values) ||
-      old.line != line ||
-      old.fill != fill ||
-      old.max != max;
+      !listEquals(old.values, values) || old.line != line || old.fill != fill;
 }
 
 /// Lays children out in equal columns, as many as fit.

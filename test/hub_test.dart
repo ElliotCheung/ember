@@ -284,8 +284,6 @@ void main() {
       final backend = SimBackend();
       final hub = _hub(backend);
       addTearDown(hub.dispose);
-      final heard = <String>[];
-      hub.timings.addListener(() => heard.add(hub.timings.last!.what));
       await hub.refresh();
       await hub.sample();
       await hub.chooseFanMode(2);
@@ -293,10 +291,7 @@ void main() {
       await hub.chooseFanMode(0);
       backend.stall = null;
 
-      expect(
-        heard,
-        containsAll(['read fans and power', 'reading', 'fan mode']),
-      );
+      expect(hub.timings.of('read fans and power')!.count, greaterThan(0));
       expect(hub.timings.of('reading')!.count, 2);
       final mode = hub.timings.of('fan mode')!;
       expect(mode.count, 2);

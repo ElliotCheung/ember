@@ -254,7 +254,7 @@ class _AppShellState extends State<AppShell> {
             'Windows only lets an administrator reach the firmware and the '
             'fans. Until then Ember shows what Windows itself reports.',
           ),
-          icon: AppIcons.admin_needed,
+          icon: AppIcons.adminNeeded,
           tone: ChipTone.warn,
           action: Button(
             onPressed: _restartAsAdministrator,

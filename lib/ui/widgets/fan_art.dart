@@ -107,6 +107,9 @@ class _FanTake {
 /// makes it look drawn and not computed.
 const fanFramesPerSecond = 10;
 
+/// The square a drawing beside a reading is made to fill.
+const _side = 64.0;
+
 /// How many turns a second the drawing makes for a fan at [rpm]. A real
 /// fan turns far too fast to draw, so this is slower, but a faster fan
 /// still looks faster. The top speed keeps each drawing less than half a
@@ -120,16 +123,10 @@ double turnsFor(int rpm) => rpm <= 0 ? 0 : (rpm / 6000).clamp(0.1, 0.6);
 /// is set to show no animations.
 class FanSketch extends StatefulWidget {
   final int rpm;
-  final double size;
 
   /// Draw the blades in the accent colour: the fan is held at a level.
   final bool held;
-  const FanSketch({
-    super.key,
-    required this.rpm,
-    this.size = 64,
-    this.held = false,
-  });
+  const FanSketch({super.key, required this.rpm, this.held = false});
 
   @override
   State<FanSketch> createState() => _FanSketchState();
@@ -183,7 +180,7 @@ class _FanSketchState extends State<FanSketch>
     return Semantics(
       label: widget.rpm > 0 ? 'Fan turning' : 'Fan standing still',
       child: SizedBox.square(
-        dimension: widget.size,
+        dimension: _side,
         child: RepaintBoundary(
           child: ValueListenableBuilder<FanPose>(
             valueListenable: _pose,
@@ -311,8 +308,7 @@ class _ThermoArt {
 /// the part is cool, clay as it warms, red when it is hot.
 class ThermoSketch extends StatelessWidget {
   final int celsius;
-  final double height;
-  const ThermoSketch({super.key, required this.celsius, this.height = 64});
+  const ThermoSketch({super.key, required this.celsius});
 
   @override
   Widget build(BuildContext context) {
@@ -324,8 +320,8 @@ class ThermoSketch extends StatelessWidget {
     return Semantics(
       label: 'Thermometer',
       child: SizedBox(
-        width: height * 0.46,
-        height: height,
+        width: _side * 0.46,
+        height: _side,
         child: RepaintBoundary(
           child: CustomPaint(
             painter: _ThermoPainter(celsius, _ink(context), fill, context.dark),

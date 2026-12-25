@@ -192,7 +192,7 @@ class LedZone {
     required this.indicators,
     required this.indicator,
     required this.rawIndicator,
-    this.coding = IndicatorCoding.number,
+    required this.coding,
     required this.items,
     required this.values,
   });

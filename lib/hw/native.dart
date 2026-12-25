@@ -234,10 +234,6 @@ class NativeBackend implements Backend {
 
   static RawHw _open() => NativeHw();
 
-  /// How many worker isolates this run has started: more than one means a
-  /// call was given up.
-  int get workersStarted => _worker.started;
-
   @override
   bool get demo => false;
 

@@ -4,8 +4,6 @@ analyzer:
   exclude:
     - build/**
     - dist/**
-    - demo/**
-    - third_party/**
     - windows/**
 
 linter:
