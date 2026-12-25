@@ -34,4 +34,5 @@ and which page is open, and `PaperWindow` does the rest. A key is written `Ctrl 
 `AppKeys` makes a Mac's of it.
 
 Still Ember's own, until a second app needs them: `Stat` and `Sparkline` in
-`lib/ui/widgets/common.dart` (and `TileGrid` there, until paper_clay's is put right), the drawings in `lib/ui/widgets/`, and the pages themselves.
+`lib/ui/widgets/common.dart` (and `TileGrid` there, until paper_clay's is put right), the drawings
+in `lib/ui/widgets/`, and the pages themselves.

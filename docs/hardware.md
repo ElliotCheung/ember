@@ -24,11 +24,11 @@ compiled and started on a plain Windows machine by the workflow in
 
 | Part | Based on | Checked on a NUC |
 |---|---|---|
-| Lights | Intel's published "WMI Interface for Intel NUC" specification | Reported working (0.1.0), then switching what a light shows was reported failing (0.3.1). Reported working again with the 0.3.2 correction |
+| Lights | Intel's published "WMI Interface for Intel NUC" specification | Reported working (0.1.0), and switching what a light shows too (0.3.2) |
 | Picture of the case | Intel's own drawings of the NUC 11 Enthusiast: the front panel figure in its Technical Product Specification and the lid in its logo plate guide | No. That the three small front lights count 1, 2, 3 from the left is Ember's reading; Intel's drawing shows them but does not number them |
 | Fan mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
 | Fan level | How Intel's NUC Performance Driver stores a fan table | **No** |
-| Letting go of a held level, and offering the last fan mode and power preset again (0.3.3) | Ember's own rules, on the parts above and below | **No** |
+| Letting go of a held level, and offering the last fan mode and power preset again | Ember's own rules, on the parts above and below | **No** |
 | Processor power mode | How Intel's NUC Software Studio service does it | Reported working (0.1.0) |
 | Monitor | Windows counters and the NVIDIA driver | Reported working (0.1.0) |
 | Desktop widget | The same readings as the monitor | No. Its window was only compiled and started on a plain Windows machine |
@@ -40,16 +40,11 @@ compiled and started on a plain Windows machine by the workflow in
 ## What a light answers
 
 Asked what it is showing, a light answers with the indicator's number, by
-Intel's specification. Up to 0.3.1 Ember read that answer as a bit first,
-so a light switched to *Drive activity* or *Network activity* was reported
-as unchanged ("still reports Power state")
-although the firmware had been told to switch it, and a light already on one
-of those was shown, and edited, as another. Since 0.3.2 Ember reads the number,
-recognises from the answers a firmware that uses bits instead, reads the
-lights again after a change that fails, and says what the firmware answered.
-The correction rests on Intel's specification and on how the Linux driver
-for these lights reads the same answer. It was then reported working on a
-NUC 11 Enthusiast, without a part-by-part check.
+Intel's specification, and the Linux driver for these lights reads it so too.
+So does Ember. It recognises from the answers a firmware that uses the
+indicator's bit instead, reads the lights again after a change that fails, and
+says what the firmware answered. That was reported working on a NUC 11
+Enthusiast, without a part-by-part check.
 
 ## The old NUC Software Studio
 
