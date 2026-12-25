@@ -8,11 +8,14 @@ and PowerShell 7.
 ./tool/build.ps1                      # format check, analyze, tests, release build
 ```
 
-`tool/build.ps1` leaves the app in `build\windows\x64\runner\Release`. It
-stops at the first step that fails. `-SkipTests` leaves the tests out (the
-format check and the analysis still run), and `-Flutter <flutter.bat>` names
-another SDK than the pinned one. The tests run against a pretend NUC and
-pretend screens: building touches no firmware, fan or light.
+`tool/build.ps1` leaves the app in `build\windows\x64\runner\Release`. It stops
+at the first step that fails. It takes the Flutter it finds, so run
+`tool/bootstrap_flutter.ps1` again when the pinned version moves: another
+version that is there is put aside as `flutter-<version>`, and can be deleted.
+`-SkipTests` leaves the tests out (the format check and the analysis still
+run), and `-Flutter <flutter.bat>` names another SDK than the pinned one. The
+tests run against a pretend NUC and pretend screens: building touches no
+firmware, fan or light.
 
 To build the installer as well, with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
 installed (`winget install JRSoftware.InnoSetup`):

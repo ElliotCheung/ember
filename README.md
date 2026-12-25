@@ -75,7 +75,7 @@ The setup is not code-signed, so Windows will most likely show "Windows protecte
 Needs Windows 10 or later, Visual Studio 2022 with the C++ desktop workload, and PowerShell 7.
 
 ```powershell
-./tool/bootstrap_flutter.ps1     # once: the pinned Flutter
+./tool/bootstrap_flutter.ps1     # the pinned Flutter: once, and again when its version moves
 ./tool/build.ps1                 # checks, tests and the app; no firmware, fan or light is touched
 ./tool/build.ps1 -Installer      # and the setup, in dist\setup
 ```
