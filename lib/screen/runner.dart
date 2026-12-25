@@ -60,12 +60,7 @@ Future<List<({String name, String address})>> localAddresses() async {
 
 /// Where the screen program leaves word of how it is doing, for the
 /// window to show: `screen-status.json` beside the settings.
-String? get screenStatusPath {
-  final settings = AppSettings.defaultPath;
-  return settings == null
-      ? null
-      : '${File(settings).parent.path}\\screen-status.json';
-}
+String? get screenStatusPath => profileFile('screen-status.json');
 
 /// The last word from the screen program, or null when there is none or it
 /// is older than fifteen seconds: the program is not running. The window asks

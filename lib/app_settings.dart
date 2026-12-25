@@ -56,6 +56,13 @@ Map<String, dynamic>? readJsonFile(String path) {
   }
 }
 
+/// Where Ember keeps the file [name] for this person: in
+/// `%LOCALAPPDATA%\Ember`. Null when Windows gives no profile folder.
+String? profileFile(String name) {
+  final local = Platform.environment['LOCALAPPDATA'];
+  return local == null || local.isEmpty ? null : '$local\\Ember\\$name';
+}
+
 /// The person's preferences, kept in `%LOCALAPPDATA%\Ember\settings.json`:
 /// the theme, where the desktop widget was last put, whether and how the
 /// USB screen is used, and the fan mode and power preset last chosen here.
@@ -90,17 +97,8 @@ class AppSettings extends ChangeNotifier {
     bool screenOn = false,
   }) => AppSettings._(null, theme, screenOn);
 
-  /// Where the settings file is, or null when Windows gives no profile
-  /// folder.
-  static String? get defaultPath {
-    final local = Platform.environment['LOCALAPPDATA'];
-    return local == null || local.isEmpty
-        ? null
-        : '$local\\Ember\\settings.json';
-  }
-
   factory AppSettings.load() {
-    final path = defaultPath;
+    final path = profileFile('settings.json');
     return path == null ? AppSettings.memory() : AppSettings.at(path);
   }
 

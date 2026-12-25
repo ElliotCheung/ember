@@ -189,10 +189,5 @@ class Tries {
       Isolate.run(() => writeFileWhole(path, text));
 
   /// Where the window keeps its list, beside the settings.
-  static String? get defaultPath {
-    final settings = AppSettings.defaultPath;
-    return settings == null
-        ? null
-        : '${File(settings).parent.path}\\last-run.txt';
-  }
+  static String? get defaultPath => profileFile('last-run.txt');
 }
