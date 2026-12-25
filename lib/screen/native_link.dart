@@ -90,24 +90,13 @@ class NativeScreenBus implements ScreenBus {
   List<ScreenPort> ports() {
     final found = [
       for (final port in _list('ember_serial_ports'))
-        ScreenPort(
-          '${port['name']}',
-          id: '${port['id'] ?? ''}',
-          label: '${port['label'] ?? ''}',
-        ),
+        ScreenPort('${port['name']}', id: '${port['id'] ?? ''}'),
     ];
     _drivers.clear();
     for (final device in _list('ember_usb_screens')) {
       final id = '${device['id'] ?? ''}';
       _drivers[id] = '${device['driver'] ?? ''}';
-      found.add(
-        ScreenPort(
-          'USB',
-          id: id,
-          label: '${device['label'] ?? ''}',
-          path: '${device['path'] ?? id}',
-        ),
-      );
+      found.add(ScreenPort('USB', id: id, path: '${device['path'] ?? id}'));
     }
     return found;
   }

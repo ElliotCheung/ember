@@ -52,25 +52,19 @@ class SimScreen implements ScreenBus {
 
   @override
   List<ScreenPort> ports() => [
-    const ScreenPort('COM1', id: r'ACPI\PNP0501\0', label: 'Communications'),
+    const ScreenPort('COM1', id: r'ACPI\PNP0501\0'),
     if (attached && kind == ScreenKind.small)
-      const ScreenPort(
-        'COM7',
-        id: r'USB\VID_1A86&PID_5722\USB35INCHIPSV2',
-        label: 'USB Serial Device (COM7)',
-      ),
+      const ScreenPort('COM7', id: r'USB\VID_1A86&PID_5722\USB35INCHIPSV2'),
     // Another plain USB device, to be passed over.
     const ScreenPort(
       'USB',
       id: r'USB\VID_1CBE&PID_0088\6&1A2B3C&0&2',
-      label: 'USB device',
       path: r'\\?\usb#vid_1cbe&pid_0088#other',
     ),
     if (attached && kind == ScreenKind.large)
       const ScreenPort(
         'USB',
         id: r'USB\VID_1CBE&PID_0050\6&1A2B3C&0&3',
-        label: 'USB device',
         path: r'\\?\usb#vid_1cbe&pid_0050#pretend',
       ),
   ];

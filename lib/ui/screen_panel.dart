@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../hw/monitor.dart';
-import '../screen/turing.dart';
 import 'theme.dart';
 
 /// Everything the USB screen shows, gathered in one place so the same
@@ -210,7 +209,7 @@ void paintPanel(
   Canvas canvas,
   PanelData data, {
   required bool dark,
-  double width = 480,
+  required double width,
 }) {
   final ink = dark ? _Ink.dark : _Ink.light;
   final reading = data.reading;
@@ -420,8 +419,8 @@ void paintPanel(
 Future<Uint8List> renderPanel(
   PanelData data, {
   required bool dark,
-  int width = panelWidth,
-  int height = panelHeight,
+  required int width,
+  required int height,
 }) async {
   final recorder = ui.PictureRecorder();
   final scale = height / 320;
@@ -454,7 +453,7 @@ class PanelPreview extends StatelessWidget {
     super.key,
     required this.data,
     required this.dark,
-    this.aspect = panelWidth / panelHeight,
+    required this.aspect,
   });
 
   @override

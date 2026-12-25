@@ -120,7 +120,7 @@ class TuringScreen implements ScreenDriver {
 
   /// Lays the picture on its side, the cable to the left or, [flipped], to
   /// the right. The screen is told the width and height that follow.
-  void landscape({bool flipped = false}) {
+  void landscape({required bool flipped}) {
     link.write(
       Uint8List(16)
         ..[5] = Request.orientation

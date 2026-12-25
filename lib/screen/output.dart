@@ -18,10 +18,10 @@ abstract class ScreenOutput {
   /// and the answer names the size to draw for.
   Future<ScreenStatus> show(
     Uint8List rgba, {
-    int width = panelWidth,
-    int height = panelHeight,
-    int brightness = 60,
-    bool flipped = false,
+    required int width,
+    required int height,
+    required int brightness,
+    required bool flipped,
   });
 
   /// Turns the screen dark and lets go of it.
@@ -40,10 +40,10 @@ class InlineOutput implements ScreenOutput {
   @override
   Future<ScreenStatus> show(
     Uint8List rgba, {
-    int width = panelWidth,
-    int height = panelHeight,
-    int brightness = 60,
-    bool flipped = false,
+    required int width,
+    required int height,
+    required int brightness,
+    required bool flipped,
   }) async => feed.show(
     rgba,
     width: width,
@@ -100,10 +100,10 @@ class IsolateOutput implements ScreenOutput {
   @override
   Future<ScreenStatus> show(
     Uint8List rgba, {
-    int width = panelWidth,
-    int height = panelHeight,
-    int brightness = 60,
-    bool flipped = false,
+    required int width,
+    required int height,
+    required int brightness,
+    required bool flipped,
   }) async {
     if (_closed) return const ScreenStatus(ScreenState.looking);
     final answer = await _ask([

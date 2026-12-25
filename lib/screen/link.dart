@@ -4,15 +4,14 @@ import 'dart:typed_data';
 /// else: the small one is a serial port, the large one a plain USB device.
 enum ScreenKind {
   /// The 3.5-inch screen: 480 by 320 on its side, over a serial port.
-  small(480, 320, '3.5-inch'),
+  small(480, 320),
 
   /// The 5.2-inch screen: 1280 by 720 on its side, over plain USB.
-  large(1280, 720, '5.2-inch');
+  large(1280, 720);
 
   /// The picture's size with the screen lying on its side.
   final int width, height;
-  final String label;
-  const ScreenKind(this.width, this.height, this.label);
+  const ScreenKind(this.width, this.height);
 }
 
 /// Something a screen could be behind: a serial port Windows lists, or a
@@ -25,12 +24,9 @@ class ScreenPort {
   /// `USB\VID_1A86&PID_5722\USB35INCHIPSV2`.
   final String id;
 
-  /// What Windows calls it.
-  final String label;
-
   /// For a plain USB device, the path Windows opens it by.
   final String path;
-  const ScreenPort(this.name, {this.id = '', this.label = '', this.path = ''});
+  const ScreenPort(this.name, {this.id = '', this.path = ''});
 
   static final _usb = RegExp(
     r'VID_([0-9A-F]{4})&PID_([0-9A-F]{4})',

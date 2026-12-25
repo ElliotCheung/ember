@@ -87,9 +87,7 @@ void main() {
     for (final port in ports) {
       expect(port.id, isNotEmpty);
       // ignore: avoid_print
-      print(
-        '${port.id}: ${port.kind?.label ?? 'not a screen Ember draws for'}',
-      );
+      print('${port.id}: ${port.kind?.name ?? 'not a screen Ember draws for'}');
     }
     expect(ports.where((p) => p.kind == ScreenKind.large), isEmpty);
   }, skip: skip);
