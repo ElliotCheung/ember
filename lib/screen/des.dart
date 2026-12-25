@@ -10,9 +10,7 @@ class Des {
   /// The sixteen round keys, 48 bits each.
   final List<int> _keys;
 
-  Des(List<int> key) : _keys = _schedule(key) {
-    if (key.length != 8) throw ArgumentError('A DES key is eight bytes');
-  }
+  Des(List<int> key) : _keys = _schedule(key);
 
   static const _pc1 = [
     57, 49, 41, 33, 25, 17, 9, 1, 58, 50, 42, 34, 26, 18, //
@@ -119,7 +117,7 @@ class Des {
   }
 
   static List<int> _schedule(List<int> key) {
-    if (key.length != 8) return const [];
+    if (key.length != 8) throw ArgumentError('A DES key is eight bytes');
     final chosen = _pick(_word(key, 0), 64, _pc1);
     var c = (chosen >> 28) & 0xfffffff, d = chosen & 0xfffffff;
     final keys = <int>[];

@@ -7,12 +7,10 @@ import '../art_ink.dart';
 import '../theme.dart';
 import 'common.dart';
 
-/// The cooling page's drawings: a fan that turns as a stop-frame film does,
-/// a thermometer, the three breezes of the fan modes and a slider. All of
-/// them are drawn the way the app's mark is, by a seeded [Hand]: an ink line
-/// that wavers a little, over colour that sits slightly off it.
-
-Color _ink(BuildContext context) => ArtInk.of(context);
+// The cooling page's drawings: a fan that turns as a stop-frame film does, a
+// thermometer and the three breezes of the fan modes. All of them are drawn
+// the way the app's mark is, by a seeded `Hand`: an ink line that wavers a
+// little, over colour that sits slightly off it.
 
 Offset _polar(double radius, double angle) =>
     Offset(50 + radius * math.cos(angle), 50 + radius * math.sin(angle));
@@ -41,8 +39,8 @@ class _FanTake {
     );
     ringInk = hand.line(ring, 2.3, from: (0.62 + 0.17 * take) % 1);
     final blades = Path(), washes = Path();
-    for (var i = 0; i < _count; i++) {
-      final a = 2 * math.pi * i / _count + nudge(0.035);
+    for (var i = 0; i < _bladeCount; i++) {
+      final a = 2 * math.pi * i / _bladeCount + nudge(0.035);
       final blade = _blade(a, 1 + nudge(0.03));
       washes.addPath(
         hand.shape(blade.shift(const Offset(1.3, -0.9) + stray(0.7))),
@@ -74,7 +72,7 @@ class _FanTake {
 
   /// How many different drawings the film cycles through.
   static const count = 6;
-  static const _count = 7;
+  static const _bladeCount = 7;
   static final _made = <int, _FanTake>{};
 
   /// The drawing for a frame, made the first time it is shown.
@@ -174,7 +172,7 @@ class _FanSketchState extends State<FanSketch>
     } else if (!turning && _ticker.isActive) {
       _ticker.stop();
     }
-    final ink = _ink(context);
+    final ink = ArtInk.of(context);
     final blade = widget.held ? context.accent : ArtInk.blade(context);
     final accent = context.accent;
     final dark = context.dark;
@@ -325,7 +323,12 @@ class ThermoSketch extends StatelessWidget {
         height: _side,
         child: RepaintBoundary(
           child: CustomPaint(
-            painter: _ThermoPainter(celsius, _ink(context), fill, context.dark),
+            painter: _ThermoPainter(
+              celsius,
+              ArtInk.of(context),
+              fill,
+              context.dark,
+            ),
           ),
         ),
       ),
@@ -397,7 +400,7 @@ class Breeze extends StatelessWidget {
     child: CustomPaint(
       painter: _BreezePainter(
         strength.clamp(1, 3),
-        selected ? context.accent : _ink(context).withValues(alpha: .78),
+        selected ? context.accent : ArtInk.of(context).withValues(alpha: .78),
       ),
     ),
   );
@@ -442,7 +445,10 @@ class PictureStat extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
     child: Row(
       children: [
-        SizedBox.square(dimension: _side, child: Center(child: picture)),
+        SizedBox.square(
+          dimension: _side,
+          child: Center(child: picture),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(

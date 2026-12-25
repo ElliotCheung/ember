@@ -565,7 +565,7 @@ class Hub extends ChangeNotifier {
   }
 
   Future<String?> keepLights() => _write('Keep the lights', () async {
-    await _run('keep lights', _save, leds!.link, writeTimeout);
+    await _run('keep lights', saveLeds, leds!.link, writeTimeout);
   });
 
   Future<String?> chooseFanMode(int mode) => _write(
@@ -796,8 +796,6 @@ class Hub extends ChangeNotifier {
     super.dispose();
   }
 }
-
-void _save(RawHw hw, LedLink link) => saveLeds(hw, link);
 
 String _plain(Object error) =>
     error is HwException ? error.toString() : 'Something went wrong: $error';

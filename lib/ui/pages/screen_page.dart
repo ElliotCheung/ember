@@ -164,7 +164,6 @@ class _ScreenPageState extends State<ScreenPage> {
     builder: (context, _) {
       final settings = widget.settings;
       final (label, tone) = _standing();
-      final dark = FluentTheme.of(context).brightness == Brightness.dark;
       return PaperPage(
         title: 'USB screen',
         lead:
@@ -217,7 +216,7 @@ class _ScreenPageState extends State<ScreenPage> {
                               session: _sessionNow,
                               addresses: _addresses,
                             ),
-                            dark: dark,
+                            dark: context.dark,
                             aspect: _aspect(),
                           ),
                         ),

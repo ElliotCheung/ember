@@ -18,48 +18,44 @@ class MonitorPage extends StatelessWidget {
   const MonitorPage({super.key, required this.hub});
 
   @override
-  Widget build(BuildContext context) {
-    {
-      return PaperPage(
-        title: 'Monitor',
-        lead: 'Load, temperatures, fans and space, read every two seconds.',
-        actions: [
-          Button(
-            key: const ValueKey('monitor-widget'),
-            onPressed: () async {
-              try {
-                await launchEmber(['--widget', if (hub.demo) '--demo']);
-              } on Object catch (error) {
-                if (context.mounted) {
-                  showLastingProblem(
-                    context,
-                    'The desktop widget did not open',
-                    help: '$error',
-                  );
-                }
-              }
-            },
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(AppIcons.widget, size: 16),
-                SizedBox(width: 8),
-                Text('Open desktop widget'),
-              ],
-            ),
-          ),
-        ],
-        children: [
-          StaleNote(hub),
-          // A new reading builds the numbers again, not the page.
-          ValueListenableBuilder<Reading>(
-            valueListenable: hub.readingNow,
-            builder: (context, r, _) => _numbers(context, r),
-          ),
-        ],
-      );
-    }
-  }
+  Widget build(BuildContext context) => PaperPage(
+    title: 'Monitor',
+    lead: 'Load, temperatures, fans and space, read every two seconds.',
+    actions: [
+      Button(
+        key: const ValueKey('monitor-widget'),
+        onPressed: () async {
+          try {
+            await launchEmber(['--widget', if (hub.demo) '--demo']);
+          } on Object catch (error) {
+            if (context.mounted) {
+              showLastingProblem(
+                context,
+                'The desktop widget did not open',
+                help: '$error',
+              );
+            }
+          }
+        },
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(AppIcons.widget, size: 16),
+            SizedBox(width: 8),
+            Text('Open desktop widget'),
+          ],
+        ),
+      ),
+    ],
+    children: [
+      StaleNote(hub),
+      // A new reading builds the numbers again, not the page.
+      ValueListenableBuilder<Reading>(
+        valueListenable: hub.readingNow,
+        builder: (context, r, _) => _numbers(context, r),
+      ),
+    ],
+  );
 
   Widget _numbers(BuildContext context, Reading r) {
     final temps = r.temperatures;

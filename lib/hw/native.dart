@@ -58,9 +58,7 @@ typedef _DriverIoD =
     );
 
 /// What each stage code from the DLL means, in plain words.
-String stageMessage(int code) => _stage(code);
-
-String _stage(int code) => switch (code) {
+String stageMessage(int code) => switch (code) {
   -1 => 'The request was not one Ember knows how to make',
   -2 => 'Windows would not start its management service for this call',
   -3 => 'Windows would not open its hardware management interface',
@@ -91,7 +89,9 @@ class NativeHw implements RawHw {
   /// variable or setting can point it elsewhere.
   static String? libraryPath;
 
-  static DynamicLibrary _open() {
+  /// The helper itself, opened once. The USB screen, which is no part of the
+  /// NUC, takes it from here too.
+  static DynamicLibrary get library {
     final existing = _library;
     if (existing != null) return existing;
     final folder = File(Platform.resolvedExecutable).parent.path;
@@ -106,11 +106,7 @@ class NativeHw implements RawHw {
     return _library = library;
   }
 
-  /// The helper itself, for the few callers that are not about the NUC's
-  /// own hardware (the USB screen).
-  static DynamicLibrary get library => _open();
-
-  final DynamicLibrary _dll = _open();
+  final DynamicLibrary _dll = library;
 
   String _text(String symbol, {int capacity = 1 << 16}) => using((arena) {
     final buffer = arena<Uint8>(capacity).cast<Char>();
@@ -118,7 +114,7 @@ class NativeHw implements RawHw {
       buffer,
       capacity,
     );
-    if (result != 0) throw HwException(_stage(result));
+    if (result != 0) throw HwException(stageMessage(result));
     return buffer.cast<Utf8>().toDartString();
   });
 
@@ -142,7 +138,7 @@ class NativeHw implements RawHw {
     final result = _dll.lookupFunction<_TextDetailC, _TextDetailD>(
       'ember_wmi_methods',
     )(buffer, capacity, detail);
-    if (result != 0) throw HwException(_stage(result), detail.value);
+    if (result != 0) throw HwException(stageMessage(result), detail.value);
     final list = jsonDecode(buffer.cast<Utf8>().toDartString()) as List;
     String describe(dynamic p) => '${p['name']}:${p['type']}';
     return [
@@ -174,7 +170,7 @@ class NativeHw implements RawHw {
       length,
       detail,
     );
-    if (result != 0) throw HwException(_stage(result), detail.value);
+    if (result != 0) throw HwException(stageMessage(result), detail.value);
     return Uint8List.fromList(out.asTypedList(length.value));
   });
 
@@ -201,7 +197,7 @@ class NativeHw implements RawHw {
           5,
         );
       }
-      throw HwException(_stage(result), detail.value);
+      throw HwException(stageMessage(result), detail.value);
     }
     return Uint8List.fromList(out.asTypedList(length.value));
   });

@@ -179,7 +179,6 @@ class DeskWidget extends StatelessWidget {
                       ],
                       const SizedBox(width: 8),
                       const Spacer(),
-
                       _Corner(
                         key: const ValueKey('widget-open'),
                         icon: AppIcons.window,
@@ -338,7 +337,7 @@ class _Corner extends StatelessWidget {
               icon,
               size: 14,
               color: states.isHovered
-                  ? context.fluent.resources.textFillColorPrimary
+                  ? context.res.textFillColorPrimary
                   : context.text3,
             ),
           ),
