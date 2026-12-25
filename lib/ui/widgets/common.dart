@@ -146,3 +146,49 @@ class _SparkPainter extends CustomPainter {
       old.fill != fill ||
       old.max != max;
 }
+
+/// Lays children out in equal columns, as many as fit.
+///
+/// paper_clay has one too, which in 0.8.0 takes a column away from seven tiles
+/// in three and still leaves one alone. Use that one once it does not.
+class TileGrid extends StatelessWidget {
+  final List<Widget> children;
+  final double minWidth;
+  const TileGrid({super.key, required this.children, this.minWidth = 220});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = 12.0;
+      // Larger text needs wider tiles, so fewer of them fit a row.
+      final minWidth =
+          this.minWidth * MediaQuery.textScalerOf(context).scale(14) / 14;
+      final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(
+        1,
+        children.isEmpty ? 1 : children.length,
+      );
+      // Whole rows, so the tiles of a row share its height.
+      return Column(
+        children: [
+          for (var start = 0; start < children.length; start += columns) ...[
+            if (start > 0) const SizedBox(height: gap),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = start; i < start + columns; i++) ...[
+                    if (i > start) const SizedBox(width: gap),
+                    Expanded(
+                      child: i < children.length
+                          ? children[i]
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    },
+  );
+}
