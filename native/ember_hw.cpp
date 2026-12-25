@@ -536,7 +536,7 @@ DEFINE_GUID(kPortsClass, 0x4d36e978, 0xe325, 0x11ce, 0xbf, 0xc1, 0x08, 0x00,
             0x2b, 0xe1, 0x03, 0x18);
 
 struct SerialPort {
-  std::wstring name, id, label;
+  std::wstring name, id;
 };
 
 std::vector<SerialPort> SerialPorts() {
@@ -563,13 +563,6 @@ std::vector<SerialPort> SerialPorts() {
         port.name = buffer;
       }
       ::RegCloseKey(key);
-    }
-    if (::SetupDiGetDeviceRegistryPropertyW(
-            set, &item, SPDRP_FRIENDLYNAME, nullptr,
-            reinterpret_cast<BYTE*>(buffer), sizeof(buffer) - sizeof(wchar_t),
-            nullptr)) {
-      buffer[std::size(buffer) - 1] = L'\0';
-      port.label = buffer;
     }
     if (!port.name.empty()) ports.push_back(std::move(port));
   }
@@ -625,7 +618,7 @@ DEFINE_GUID(kUsbDeviceInterface, 0xa5dcbf10, 0x6530, 0x11d2, 0x90, 0x1f, 0x00,
             0xc0, 0x4f, 0xb9, 0x51, 0xed);
 
 struct UsbDevice {
-  std::wstring id, label, driver;
+  std::wstring id, driver;
   // The names Windows opens it by, the most likely to work first.
   std::vector<std::wstring> paths;
 };
@@ -654,19 +647,12 @@ std::vector<UsbDevice> UsbScreens() {
     }
     device.id = buffer;
     if (Upper(device.id).find(L"VID_1CBE&") == std::wstring::npos) continue;
-    const auto property = [&](DWORD which) {
-      std::wstring text;
-      if (::SetupDiGetDeviceRegistryPropertyW(
-              set, &item, which, nullptr, reinterpret_cast<BYTE*>(buffer),
-              sizeof(buffer) - sizeof(wchar_t), nullptr)) {
-        buffer[std::size(buffer) - 1] = L'\0';
-        text = buffer;
-      }
-      return text;
-    };
-    device.label = property(SPDRP_FRIENDLYNAME);
-    if (device.label.empty()) device.label = property(SPDRP_DEVICEDESC);
-    device.driver = property(SPDRP_SERVICE);
+    if (::SetupDiGetDeviceRegistryPropertyW(
+            set, &item, SPDRP_SERVICE, nullptr, reinterpret_cast<BYTE*>(buffer),
+            sizeof(buffer) - sizeof(wchar_t), nullptr)) {
+      buffer[std::size(buffer) - 1] = L'\0';
+      device.driver = buffer;
+    }
     // The interface classes the device's own driver setup names: that is
     // where a WinUSB device is opened. Either one name or a list of them.
     const HKEY key = ::SetupDiOpenDevRegKey(set, &item, DICS_FLAG_GLOBAL, 0,
@@ -1179,9 +1165,8 @@ EMBER_API int32_t ember_sample(char* out, int32_t capacity) {
 // ---------------------------------------------------------------------------
 // USB screen
 
-/// The serial ports that are plugged in, as a JSON list of name (`COM5`),
-/// device id and Windows' label, with `screen` true for the ones that name
-/// themselves as a 3.5-inch USB screen.
+/// The serial ports that are plugged in, as a JSON list of name (`COM5`) and
+/// device id. Which of them is a screen the app reads from the id.
 EMBER_API int32_t ember_serial_ports(char* out, int32_t capacity) {
   std::string json = "[";
   for (const SerialPort& port : SerialPorts()) {
@@ -1189,8 +1174,6 @@ EMBER_API int32_t ember_serial_ports(char* out, int32_t capacity) {
     json.push_back('{');
     JsonText(json, "name", Utf8(port.name.c_str()));
     JsonText(json, "id", Utf8(port.id.c_str()));
-    JsonText(json, "label", Utf8(port.label.c_str()));
-    JsonInt(json, "screen", IsScreenId(port.id) ? 1 : 0);
     json.push_back('}');
   }
   json.push_back(']');
@@ -1347,20 +1330,18 @@ EMBER_API int32_t ember_serial_close(int32_t handle) {
 }
 
 /// The plain USB devices of the 5.2-inch screen's maker that are plugged
-/// in, as a JSON list of device id, Windows' label, the driver Windows runs
-/// it with, a path, and `screen` true for the 5.2-inch screen itself.
+/// in, as a JSON list of device id, the driver Windows runs it with, and a
+/// path.
 EMBER_API int32_t ember_usb_screens(char* out, int32_t capacity) {
   std::string json = "[";
   for (const UsbDevice& device : UsbScreens()) {
     if (json.back() != '[') json.push_back(',');
     json.push_back('{');
     JsonText(json, "id", Utf8(device.id.c_str()));
-    JsonText(json, "label", Utf8(device.label.c_str()));
     JsonText(json, "driver", Utf8(device.driver.c_str()));
     JsonText(json, "path",
              Utf8(device.paths.empty() ? device.id.c_str()
                                        : device.paths.front().c_str()));
-    JsonInt(json, "screen", IsLargeScreenId(device.id) ? 1 : 0);
     json.push_back('}');
   }
   json.push_back(']');
