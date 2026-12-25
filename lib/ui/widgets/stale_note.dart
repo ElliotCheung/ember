@@ -2,7 +2,6 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../hub.dart';
 import '../theme.dart';
-import 'common.dart';
 
 /// Says how old the numbers on a page are while readings are being missed,
 /// and nothing while they arrive. A number that has stopped moving looks

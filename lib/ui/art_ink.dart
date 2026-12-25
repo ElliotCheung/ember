@@ -1,7 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
-import 'package:paper_clay/tokens.dart';
-
 import 'theme.dart';
 
 /// The few colours and sizes that are Ember's own, in one place.
@@ -35,10 +33,6 @@ abstract final class ArtInk {
 
   /// A colour the firmware gives as red, green and blue.
   static Color led(int rgb) => Color(0xFF000000 | rgb);
-
-  /// The shadow under the sidebar when it lies over the page.
-  static Color paneShadow({required bool dark}) =>
-      dark ? const Color(0x66000000) : const Color(0x24000000);
 }
 
 /// Text styles that are Ember's own, each built on the nearest one

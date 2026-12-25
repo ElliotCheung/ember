@@ -2,11 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fluent_ui/fluent_ui.dart' show ThemeMode;
 import 'package:flutter/foundation.dart';
 
 import 'hw/cooling.dart';
-
-enum ThemeChoice { system, light, dark }
 
 /// Writes [text] to the file at [path] so that whoever reads that file sees
 /// the old text or the new, never half of one: it is written beside the
@@ -65,7 +64,7 @@ Map<String, dynamic>? readJsonFile(String path) {
 /// ever applied by itself. A held fan level is never kept.
 class AppSettings extends ChangeNotifier {
   final String? path;
-  ThemeChoice _theme;
+  ThemeMode _theme;
 
   /// Where the desktop widget's top left corner was last put, in screen
   /// pixels; null until it has been moved.
@@ -92,7 +91,7 @@ class AppSettings extends ChangeNotifier {
 
   /// In-memory settings, for tests and when no profile folder exists.
   factory AppSettings.memory({
-    ThemeChoice theme = ThemeChoice.system,
+    ThemeMode theme = ThemeMode.system,
     bool screenOn = false,
   }) => AppSettings._(null, theme, null, screenOn);
 
@@ -112,7 +111,7 @@ class AppSettings extends ChangeNotifier {
 
   /// The settings kept in the file at [path].
   factory AppSettings.at(String path) {
-    final settings = AppSettings._(path, ThemeChoice.system);
+    final settings = AppSettings._(path, ThemeMode.system);
     final json = readJsonFile(path);
     settings.readOk = json != null;
     if (json != null) settings._take(json);
@@ -133,9 +132,9 @@ class AppSettings extends ChangeNotifier {
     _good = json;
     final at = json['widgetAt'];
     final brightness = json['screenBrightness'];
-    _theme = ThemeChoice.values.firstWhere(
+    _theme = ThemeMode.values.firstWhere(
       (t) => t.name == json['theme'],
-      orElse: () => ThemeChoice.system,
+      orElse: () => ThemeMode.system,
     );
     _widgetAt = at is List && at.length == 2 && at[0] is int && at[1] is int
         ? (at[0] as int, at[1] as int)
@@ -189,8 +188,8 @@ class AppSettings extends ChangeNotifier {
     return true;
   }
 
-  ThemeChoice get theme => _theme;
-  set theme(ThemeChoice value) {
+  ThemeMode get theme => _theme;
+  set theme(ThemeMode value) {
     if (value == _theme) return;
     _theme = value;
     _save('theme');

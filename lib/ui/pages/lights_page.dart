@@ -7,8 +7,6 @@ import '../page_memory.dart';
 import '../theme.dart';
 import '../widgets/case_picture.dart';
 import '../widgets/common.dart';
-import '../widgets/fan_art.dart';
-import '../widgets/kit.dart';
 
 const _swatches = <(String, int)>[
   ('Clay', 0xC96A4B),
@@ -89,7 +87,7 @@ class _LightsPageState extends State<LightsPage> {
       final zone =
           zones.where((z) => z.type == _selected).firstOrNull ??
           zones.firstOrNull;
-      return PageFrame(
+      return PaperPage(
         title: 'Lights',
         lead:
             'Each change shows on the computer straight away. Keep after '
@@ -358,7 +356,8 @@ class _LightsPageState extends State<LightsPage> {
                 min: low,
                 max: high,
                 value: value,
-                unit: title == 'Brightness' ? 'percent' : '',
+                say: (value) =>
+                    title == 'Brightness' ? '$value percent' : '$value',
                 onChanged: _hub.busy
                     ? null
                     : (v) => setState(() => _draft[item.index] = v),

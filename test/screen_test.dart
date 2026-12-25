@@ -15,6 +15,7 @@ import 'package:ember/screen/sim_screen.dart';
 import 'package:ember/screen/turing.dart';
 import 'package:ember/screen/turing_usb.dart';
 import 'package:ember/ui/screen_panel.dart';
+import 'package:fluent_ui/fluent_ui.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List picture(int Function(int x, int y) colour) {
@@ -262,7 +263,7 @@ void main() {
         expect(sim.received - before, lessThan(panelWidth * panelHeight));
 
         // A dark theme in the settings turns the picture dark.
-        settings = AppSettings.memory(theme: ThemeChoice.dark, screenOn: true);
+        settings = AppSettings.memory(theme: ThemeMode.dark, screenOn: true);
         await runner.tick();
         expect(
           sim.glass.first,

@@ -1,5 +1,6 @@
 // Getting about: the pages from the keyboard, and a page that is as it was
 // left when it is come back to.
+import 'package:ember/ui/theme.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,9 +95,7 @@ void main() {
 
   testWidgets('a page is scrolled as far as it was left', (tester) async {
     await start(tester, size: const Size(1000, 500));
-    final page = find.byWidgetPredicate(
-      (w) => w is SingleChildScrollView && w.key is PageStorageKey,
-    );
+    final page = find.byType(PageScroll);
     double offset() => tester
         .state<ScrollableState>(
           find.descendant(of: page, matching: find.byType(Scrollable)).first,

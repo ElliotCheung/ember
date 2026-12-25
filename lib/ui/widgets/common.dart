@@ -1,12 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:paper_clay/common.dart';
 
 import '../theme.dart';
-import 'kit.dart';
-
-export 'package:paper_clay/common.dart';
-export 'package:paper_clay/surfaces.dart';
 
 /// A problem that stays at the bottom of the window until it is closed or
 /// the next message takes its place: a change that did not reach the
@@ -22,83 +17,6 @@ void showLastingProblem(
   String? help,
   String? details,
 }) => showProblem(context, title, help: help, details: details, stays: true);
-
-/// A page: a serif title, one line under it, then its sections, in a
-/// centred column that scrolls.
-class PageFrame extends StatelessWidget {
-  final String title;
-  final String? lead;
-  final List<Widget> actions;
-  final List<Widget> children;
-  const PageFrame({
-    super.key,
-    required this.title,
-    this.lead,
-    this.actions = const [],
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    // How far the page was scrolled is kept for when it is come back to.
-    key: PageStorageKey<String>('page-$title'),
-    padding: const EdgeInsets.fromLTRB(
-      Metrics.pageGutter,
-      28,
-      Metrics.pageGutter,
-      40,
-    ),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: Metrics.pageMaxWidth),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LayoutBuilder(
-              builder: (context, box) {
-                final heading = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: context.serif(28)),
-                    if (lead != null) ...[
-                      const SizedBox(height: 4),
-                      Text(lead!, style: context.bodySecondary),
-                    ],
-                  ],
-                );
-                // Beside the title while there is room for both. In a
-                // narrow window, or with the text set large, under it.
-                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-                if (actions.isEmpty || box.maxWidth >= 620 * scale) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(child: heading),
-                      for (final action in actions) ...[
-                        const SizedBox(width: 8),
-                        action,
-                      ],
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    heading,
-                    const SizedBox(height: 12),
-                    Wrap(spacing: 8, runSpacing: 8, children: actions),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-            ...children,
-          ],
-        ),
-      ),
-    ),
-  );
-}
 
 /// A number with its name: the unit of the monitor.
 class Stat extends StatelessWidget {
@@ -227,47 +145,4 @@ class _SparkPainter extends CustomPainter {
       old.line != line ||
       old.fill != fill ||
       old.max != max;
-}
-
-/// Lays children out in equal columns, as many as fit.
-class TileGrid extends StatelessWidget {
-  final List<Widget> children;
-  final double minWidth;
-  const TileGrid({super.key, required this.children, this.minWidth = 220});
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      const gap = 12.0;
-      // Larger text needs wider tiles, so fewer of them fit a row.
-      final minWidth =
-          this.minWidth * MediaQuery.textScalerOf(context).scale(14) / 14;
-      final columns = ((box.maxWidth + gap) / (minWidth + gap)).floor().clamp(
-        1,
-        children.isEmpty ? 1 : children.length,
-      );
-      // Whole rows, so the tiles of a row share its height.
-      return Column(
-        children: [
-          for (var start = 0; start < children.length; start += columns) ...[
-            if (start > 0) const SizedBox(height: gap),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = start; i < start + columns; i++) ...[
-                    if (i > start) const SizedBox(width: gap),
-                    Expanded(
-                      child: i < children.length
-                          ? children[i]
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ],
-      );
-    },
-  );
 }

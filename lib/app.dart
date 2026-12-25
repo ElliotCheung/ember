@@ -9,7 +9,6 @@ import 'screen/control.dart';
 import 'ui/close_question.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
-import 'ui/widgets/common.dart';
 import 'ui/window_frame.dart';
 import 'version.dart';
 
@@ -97,20 +96,10 @@ class _EmberAppState extends State<EmberApp> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) => FluentApp(
+    builder: (context, _) => PaperApp(
       title: 'Ember',
-      debugShowCheckedModeBanner: false,
-      themeMode: switch (widget.settings.theme) {
-        ThemeChoice.system => ThemeMode.system,
-        ThemeChoice.light => ThemeMode.light,
-        ThemeChoice.dark => ThemeMode.dark,
-      },
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
-      builder: (context, child) => WindowFrameTheme(
-        channel: windowChannel,
-        child: child ?? const SizedBox.shrink(),
-      ),
+      channel: windowChannel,
+      themeMode: widget.settings.theme,
       home: widget.startupProblem == null
           ? AppShell(key: _shell, hub: _hub, settings: widget.settings)
           : StartupProblem(

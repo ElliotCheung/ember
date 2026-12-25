@@ -5,7 +5,6 @@ import 'package:flutter/scheduler.dart';
 
 import '../../hw/leds.dart';
 import '../art_ink.dart';
-import '../hand.dart';
 import '../theme.dart';
 
 /// The case, drawn by hand, with each of its lights showing what it is set

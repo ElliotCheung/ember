@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:ember/hw/leds.dart';
 import 'package:ember/ui/art_ink.dart';
 import 'package:ember/ui/theme.dart';
-import 'package:ember/ui/widgets/fan_art.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

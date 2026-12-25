@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-export 'package:paper_clay/window_frame.dart';
-
 /// The method channel Ember's Windows runner listens on
 /// (windows/runner/flutter_window.cpp): the title-bar tint and the desktop
 /// widget's window.

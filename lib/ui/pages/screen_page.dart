@@ -14,8 +14,6 @@ import '../../screen/turing.dart';
 import '../screen_panel.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/fan_art.dart';
-import '../widgets/kit.dart';
 
 Map<String, dynamic> _session(RawHw hw, void _) {
   try {
@@ -179,7 +177,7 @@ class _ScreenPageState extends State<ScreenPage> {
       final settings = widget.settings;
       final (label, tone) = _standing();
       final dark = FluentTheme.of(context).brightness == Brightness.dark;
-      return PageFrame(
+      return PaperPage(
         title: 'USB screen',
         lead:
             'A small screen on a USB cable that shows this computer at a '
@@ -276,7 +274,7 @@ class _ScreenPageState extends State<ScreenPage> {
                       value: _brightness ?? settings.screenBrightness,
                       min: 10,
                       max: 100,
-                      unit: 'percent',
+                      say: (value) => '$value percent',
                       onChanged: (value) => setState(() => _brightness = value),
                       onChangeEnd: (value) {
                         settings.screenBrightness = value;

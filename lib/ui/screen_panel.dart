@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../hw/monitor.dart';
 import '../screen/turing.dart';
-import 'hand.dart';
+import 'theme.dart';
 
 /// Everything the USB screen shows, gathered in one place so the same
 /// picture can be drawn for the screen, for the preview and in the tests.

@@ -9,6 +9,7 @@ import 'package:ember/hw/sim.dart';
 import 'package:ember/screen/output.dart';
 import 'package:ember/screen/runner.dart';
 import 'package:ember/screen/sim_screen.dart';
+import 'package:fluent_ui/fluent_ui.dart' show ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Another program changing its own settings as fast as it can.
@@ -40,7 +41,7 @@ void main() {
     AppSettings.at(path)
       ..screenOn = true
       ..screenBrightness = 80
-      ..theme = ThemeChoice.dark;
+      ..theme = ThemeMode.dark;
     final program = AppSettings.at(path);
     expect(program.readOk, isTrue);
     expect(program.screenOn, isTrue);
@@ -51,7 +52,7 @@ void main() {
     expect(program.readOk, isFalse);
     expect(program.screenOn, isTrue);
     expect(program.screenBrightness, 80);
-    expect(program.theme, ThemeChoice.dark);
+    expect(program.theme, ThemeMode.dark);
 
     // A change saved now is put over what was last read, not over nothing.
     program.screenFlipped = true;
@@ -59,7 +60,7 @@ void main() {
     expect(after.readOk, isTrue);
     expect(after.screenOn, isTrue);
     expect(after.screenBrightness, 80);
-    expect(after.theme, ThemeChoice.dark);
+    expect(after.theme, ThemeMode.dark);
     expect(after.screenFlipped, isTrue);
     expect(program.reload(), isTrue);
   });
@@ -129,7 +130,7 @@ void main() {
       'change is lost', () async {
     final window = AppSettings.at(path)
       ..screenOn = true
-      ..theme = ThemeChoice.dark;
+      ..theme = ThemeMode.dark;
     const times = 300;
     final other = Isolate.run(() => _otherProgram((path, times)));
 
@@ -146,7 +147,7 @@ void main() {
       reads++;
       if (!seen.readOk) {
         unreadable++;
-      } else if (!seen.screenOn || seen.theme != ThemeChoice.dark) {
+      } else if (!seen.screenOn || seen.theme != ThemeMode.dark) {
         // Read whole, but without what was there before the race began.
         wrong++;
       }
@@ -164,7 +165,7 @@ void main() {
     final end = AppSettings.at(path);
     expect(end.readOk, isTrue);
     expect(end.screenOn, isTrue);
-    expect(end.theme, ThemeChoice.dark);
+    expect(end.theme, ThemeMode.dark);
     expect(end.screenBrightness, brightness, reason: "the window's change");
     expect(end.widgetAt, (times - 1, (times - 1) * 2), reason: "the other's");
     expect(end.screenFlipped, (times - 1).isEven);

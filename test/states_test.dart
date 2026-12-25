@@ -8,6 +8,7 @@ import 'package:ember/hub.dart';
 import 'package:ember/hw/cooling.dart';
 import 'package:ember/hw/monitor.dart';
 import 'package:ember/hw/sim.dart';
+import 'package:ember/ui/theme.dart';
 import 'package:ember/ui/widgets/common.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
@@ -178,7 +179,7 @@ void main() {
   ) async {
     await start(tester);
     await go(tester, 'monitor');
-    final frame = tester.element(find.byType(PageFrame));
+    final frame = tester.element(find.byType(PaperPage));
     var pageBuilds = 0;
     // The page's frame is an element that stays; count how often it is
     // asked to build while readings arrive.
@@ -193,12 +194,12 @@ void main() {
           ),
         )
         .data!;
-    final before = tester.widget<PageFrame>(find.byType(PageFrame));
+    final before = tester.widget<PaperPage>(find.byType(PaperPage));
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(seconds: 2));
       seen.add(load());
       if (!identical(
-        tester.widget<PageFrame>(find.byType(PageFrame)),
+        tester.widget<PaperPage>(find.byType(PaperPage)),
         before,
       )) {
         pageBuilds++;

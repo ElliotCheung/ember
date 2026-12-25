@@ -12,7 +12,6 @@ import '../version.dart';
 import 'art_ink.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
-import 'widgets/kit.dart';
 import 'window_frame.dart';
 
 /// `ember.exe --widget`: a small window that stays on top of the desktop
@@ -63,16 +62,9 @@ class _DeskWidgetAppState extends State<DeskWidgetApp> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.settings,
-    builder: (context, _) => FluentApp(
+    builder: (context, _) => PaperApp(
       title: 'Ember widget',
-      debugShowCheckedModeBanner: false,
-      themeMode: switch (widget.settings.theme) {
-        ThemeChoice.system => ThemeMode.system,
-        ThemeChoice.light => ThemeMode.light,
-        ThemeChoice.dark => ThemeMode.dark,
-      },
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      themeMode: widget.settings.theme,
       home: DeskWidget(
         hub: _hub,
         onDrag: _drag,

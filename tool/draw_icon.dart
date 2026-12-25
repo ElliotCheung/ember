@@ -20,7 +20,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:ember/ui/hand.dart';
+import 'package:ember/ui/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _tileColor = Color(0xFFF4F2EC);

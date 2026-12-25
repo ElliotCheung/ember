@@ -424,7 +424,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('side-settings')));
     await tester.pumpAndSettle();
     expect(find.text('Theme'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('theme-ThemeChoice.dark')));
+    await tester.tap(find.byKey(const ValueKey('theme-ThemeMode.dark')));
     await tester.pumpAndSettle();
     expect(
       FluentTheme.of(tester.element(find.text('Theme'))).brightness,

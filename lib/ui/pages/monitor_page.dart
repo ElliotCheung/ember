@@ -28,7 +28,7 @@ class MonitorPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     {
-      return PageFrame(
+      return PaperPage(
         title: 'Monitor',
         lead: 'Load, temperatures, fans and space, read every two seconds.',
         actions: [

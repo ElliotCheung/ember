@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:fluent_ui/fluent_ui.dart' show ThemeMode;
 import 'package:flutter/foundation.dart';
 
 import '../app_settings.dart';
@@ -219,9 +220,9 @@ class ScreenRunner {
         addresses: _addresses,
       );
       final dark = switch (now.theme) {
-        ThemeChoice.dark => true,
-        ThemeChoice.light => false,
-        ThemeChoice.system => systemDark(),
+        ThemeMode.dark => true,
+        ThemeMode.light => false,
+        ThemeMode.system => systemDark(),
       };
       status = await output.show(
         await renderPanel(data, dark: dark, width: _width, height: _height),

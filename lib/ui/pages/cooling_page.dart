@@ -8,7 +8,6 @@ import '../../hw/monitor.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/fan_art.dart';
-import '../widgets/kit.dart';
 import '../widgets/stale_note.dart';
 
 /// Fan behaviour and processor power. Both are a choice between presets
@@ -23,7 +22,7 @@ class CoolingPage extends StatelessWidget {
     listenable: hub,
     builder: (context, _) {
       final state = hub.cooling;
-      return PageFrame(
+      return PaperPage(
         title: 'Cooling',
         lead:
             'Fan behaviour and processor power, from the presets built into '
@@ -635,7 +634,7 @@ class _FanLevelState extends State<_FanLevel> {
                   value: _percent,
                   min: fanLevelFloor,
                   max: fanLevelCeiling,
-                  unit: 'percent',
+                  say: (value) => '$value percent',
                   onChanged: free ? (v) => setState(() => _percent = v) : null,
                 ),
               ),

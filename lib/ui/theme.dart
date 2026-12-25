@@ -1,8 +1,8 @@
-/// The paper-and-clay theme comes from the paper_clay package, which Imprint
-/// and Folio use too; change the look there. This file keeps the app's
-/// imports as they were and adds the app's own icon names.
+/// The look, the pieces and the window come from the paper_clay package,
+/// shared with Imprint, Folio, Platen and Palimpsest; change them there. A
+/// file of the interface imports this one, which adds Ember's own icon names.
 library;
 
-export 'package:paper_clay/theme.dart';
+export 'package:paper_clay/window.dart';
 
 export 'icons.dart';

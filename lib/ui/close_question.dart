@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../hub.dart';
+import 'theme.dart';
 import 'widgets/common.dart';
 
 enum _Close { release, hold }

@@ -3,12 +3,10 @@ import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:paper_clay/tokens.dart';
 
 import '../app_settings.dart';
 import '../hub.dart';
 import '../version.dart';
-import 'art_ink.dart';
 import 'page_memory.dart';
 import 'pages/cooling_page.dart';
 import 'pages/lights_page.dart';
@@ -17,7 +15,6 @@ import 'pages/report_page.dart';
 import 'pages/screen_page.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
-import 'widgets/kit.dart';
 
 enum ShellPage { cooling, lights, monitor, screen, report }
 
@@ -59,12 +56,11 @@ class _AppShellState extends State<AppShell> {
   ShellPage _page = ShellPage.cooling;
   final _memory = PageMemory();
 
-  /// The sidebar beside the page in a wide window, and over it in a narrow
-  /// one.
-  bool _sidebarOpen = true, _sidebarOverlay = false;
+  /// Whether the sidebar is there: a choice in it puts it away again where it
+  /// lies over the page.
+  final _side = SidebarState();
 
   Hub get _hub => widget.hub;
-  bool get _wide => MediaQuery.sizeOf(context).width >= 900;
 
   @override
   void initState() {
@@ -85,7 +81,7 @@ class _AppShellState extends State<AppShell> {
   void _go(ShellPage page) {
     setState(() {
       _page = page;
-      _sidebarOverlay = false;
+      _side.putAway();
     });
     _watch();
   }
@@ -121,23 +117,11 @@ class _AppShellState extends State<AppShell> {
         icon: AppIcons.appearance,
         builder: (context) => ListenableBuilder(
           listenable: widget.settings,
-          builder: (context, _) => SettingRow(
-            title: 'Theme',
+          builder: (context, _) => ThemeSetting(
             description: 'System follows the Windows setting',
             last: true,
-            control: SizedBox(
-              width: 240,
-              child: Segmented<ThemeChoice>(
-                keyPrefix: 'theme',
-                items: const [
-                  (ThemeChoice.system, 'System'),
-                  (ThemeChoice.light, 'Light'),
-                  (ThemeChoice.dark, 'Dark'),
-                ],
-                selected: widget.settings.theme,
-                onChanged: (value) => widget.settings.theme = value,
-              ),
-            ),
+            value: widget.settings.theme,
+            onChanged: (value) => widget.settings.theme = value,
           ),
         ),
       ),
@@ -170,15 +154,14 @@ class _AppShellState extends State<AppShell> {
   );
 
   List<PaletteItem> _paletteItems() {
-    final wide = _wide;
-    final shown = wide ? _sidebarOpen : _sidebarOverlay;
+    final shown = _side.shown;
     return [
       for (final page in ShellPage.values)
         PaletteItem(
           group: 'Go to',
           icon: _pageIcon(page),
           label: _pageName(page),
-          detail: 'Ctrl ${page.index + 1}',
+          detail: AppKeys.name('Ctrl ${page.index + 1}'),
           keywords: switch (page) {
             ShellPage.cooling => 'fan fans power processor quiet cool watts',
             ShellPage.lights => 'led light colour color skull brightness',
@@ -206,16 +189,14 @@ class _AppShellState extends State<AppShell> {
         group: 'Actions',
         icon: AppIcons.search,
         label: shown ? 'Hide the sidebar' : 'Show the sidebar',
-        detail: 'Ctrl B',
-        onRun: () => setState(
-          () => wide ? _sidebarOpen = !shown : _sidebarOverlay = !shown,
-        ),
+        detail: AppKeys.name('Ctrl B'),
+        onRun: _side.toggle,
       ),
       PaletteItem(
         group: 'Actions',
         icon: AppIcons.settings,
         label: 'Settings',
-        detail: 'Ctrl ,',
+        detail: AppKeys.name('Ctrl ,'),
         keywords: 'theme dark light about version',
         onRun: _openSettings,
       ),
@@ -224,92 +205,31 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = _wide;
-    final docked = wide && _sidebarOpen;
-    final overlay = !wide && _sidebarOverlay;
-    void toggleSidebar() => setState(
-      () => wide
-          ? _sidebarOpen = !_sidebarOpen
-          : _sidebarOverlay = !_sidebarOverlay,
-    );
-    return ShortcutScope(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _search,
-        const SingleActivator(LogicalKeyboardKey.keyB, control: true):
-            toggleSidebar,
-        const SingleActivator(LogicalKeyboardKey.comma, control: true):
-            _openSettings,
+    return PaperWindow(
+      state: _side,
+      sidebar: _sidebar,
+      title: _pageName(_page),
+      onSearch: _search,
+      onSettings: _openSettings,
+      notices: [
+        ListenableBuilder(
+          listenable: _hub,
+          builder: (context, _) => _banners(context),
+        ),
+      ],
+      edge: true,
+      page: switch (_page) {
+        ShellPage.cooling => CoolingPage(hub: _hub),
+        ShellPage.lights => LightsPage(hub: _hub, memory: _memory),
+        ShellPage.monitor => MonitorPage(hub: _hub),
+        ShellPage.screen => ScreenPage(hub: _hub, settings: widget.settings),
+        ShellPage.report => ReportPage(hub: _hub, memory: _memory),
+      },
+      shortcuts: {
         // Ctrl+1 to Ctrl+5: the pages, in the sidebar's order.
         for (final (page, key) in _pageKeys)
-          SingleActivator(key, control: true): () => _go(page),
-        if (overlay)
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              setState(() => _sidebarOverlay = false),
+          AppKeys.command(key): () => _go(page),
       },
-      child: ColoredBox(
-        color: context.chrome,
-        child: Stack(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (docked) _sidebar(context, docked: true),
-                Expanded(
-                  child: ColoredBox(
-                    color: context.pageFill,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!docked) _topStrip(context, toggleSidebar),
-                        ListenableBuilder(
-                          listenable: _hub,
-                          builder: (context, _) => _banners(context),
-                        ),
-                        Expanded(
-                          child: switch (_page) {
-                            ShellPage.cooling => CoolingPage(hub: _hub),
-                            ShellPage.lights => LightsPage(
-                              hub: _hub,
-                              memory: _memory,
-                            ),
-                            ShellPage.monitor => MonitorPage(hub: _hub),
-                            ShellPage.screen => ScreenPage(
-                              hub: _hub,
-                              settings: widget.settings,
-                            ),
-                            ShellPage.report => ReportPage(
-                              hub: _hub,
-                              memory: _memory,
-                            ),
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (overlay) ...[
-              // Light dismiss, as for a NavigationView overlay pane.
-              Positioned.fill(
-                child: GestureDetector(
-                  onTap: () => setState(() => _sidebarOverlay = false),
-                  child: const ColoredBox(color: noColor),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                child: _overlaySurface(
-                  context,
-                  _sidebar(context, docked: false),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 
@@ -357,44 +277,10 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  /// Above the page while the sidebar is shut: the way back to it, where
-  /// you are, and search.
-  Widget _topStrip(BuildContext context, VoidCallback toggle) => SizedBox(
-    height: 44,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        children: [
-          SidebarToggle(
-            key: const ValueKey('sidebar-toggle'),
-            onPressed: toggle,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _pageName(_page),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.bodyStrong,
-            ),
-          ),
-          Tooltip(
-            message: 'Search (Ctrl+K)',
-            child: IconButton(
-              icon: const Icon(AppIcons.search, size: 16),
-              onPressed: _search,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _sidebar(BuildContext context, {required bool docked}) => AppSidebar(
+  Widget _sidebar(BuildContext context, VoidCallback hide) => AppSidebar(
     name: 'Ember',
     mark: const AssetImage('images/mark.png'),
-    onCollapse: () =>
-        setState(() => docked ? _sidebarOpen = false : _sidebarOverlay = false),
+    onCollapse: hide,
     top: [
       SideRow(
         'Search',
@@ -409,7 +295,7 @@ class _AppShellState extends State<AppShell> {
           key: ValueKey('side-${page.name}'),
           icon: _pageIcon(page),
           selected: _page == page,
-          tooltip: '${_pageName(page)} (Ctrl+${page.index + 1})',
+          tooltip: AppKeys.name('${_pageName(page)} (Ctrl+${page.index + 1})'),
           onPressed: () => _go(page),
         ),
     ],
@@ -423,26 +309,5 @@ class _AppShellState extends State<AppShell> {
         onPressed: _openSettings,
       ),
     ],
-  );
-
-  /// An overlay pane: a solid surface, a stroke and the flyout shadow.
-  Widget _overlaySurface(BuildContext context, Widget child) => Container(
-    decoration: BoxDecoration(
-      color: context.res.solidBackgroundFillColorQuarternary,
-      border: Border.all(color: context.res.surfaceStrokeColorFlyout),
-      borderRadius: const BorderRadius.only(
-        topRight: Radius.circular(Metrics.overlay),
-        bottomRight: Radius.circular(Metrics.overlay),
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: ArtInk.paneShadow(dark: context.dark),
-          blurRadius: 32,
-          offset: const Offset(0, 8),
-        ),
-      ],
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: child,
   );
 }

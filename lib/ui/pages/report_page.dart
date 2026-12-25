@@ -5,8 +5,6 @@ import '../../hub.dart';
 import '../art_ink.dart';
 import '../page_memory.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
-import '../widgets/kit.dart';
 
 /// Everything the firmware and the drivers answer, as text. It only reads,
 /// and it is what to copy when something on this computer does not match
@@ -41,7 +39,7 @@ class _ReportPageState extends State<ReportPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PageFrame(
+  Widget build(BuildContext context) => PaperPage(
     title: 'Hardware report',
     lead:
         'A read-only list of what this computer\'s firmware and drivers '
