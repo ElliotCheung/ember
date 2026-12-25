@@ -18,6 +18,37 @@ void showLastingProblem(
   String? details,
 }) => showProblem(context, title, help: help, details: details, stays: true);
 
+/// A number and its unit side by side, and on two lines when the text is set
+/// too large for one; under them a [note].
+List<Widget> numberAndNote(
+  BuildContext context,
+  String value, {
+  String? unit,
+  String? note,
+}) => [
+  Wrap(
+    crossAxisAlignment: WrapCrossAlignment.end,
+    spacing: 4,
+    children: [
+      Text(value, style: context.serif(26)),
+      if (unit != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(unit, style: context.bodySecondary),
+        ),
+    ],
+  ),
+  if (note != null) ...[
+    const SizedBox(height: 2),
+    Text(
+      note,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: context.caption,
+    ),
+  ],
+];
+
 /// A number with its name: the unit of the monitor.
 class Stat extends StatelessWidget {
   final String label, value;
@@ -57,29 +88,7 @@ class Stat extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        // Number and unit side by side, and on two lines when the text is
-        // set too large for one.
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.end,
-          spacing: 4,
-          children: [
-            Text(value, style: context.serif(26)),
-            if (unit != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(unit!, style: context.bodySecondary),
-              ),
-          ],
-        ),
-        if (note != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            note!,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: context.caption,
-          ),
-        ],
+        ...numberAndNote(context, value, unit: unit, note: note),
         if (below != null) ...[const SizedBox(height: 10), below!],
       ],
     ),

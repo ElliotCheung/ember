@@ -10,14 +10,6 @@ import '../widgets/stale_note.dart';
 String _gb(int bytes) =>
     (bytes / (1 << 30)).toStringAsFixed(bytes >= 10 << 30 ? 0 : 1);
 
-String _uptime(int seconds) {
-  final days = seconds ~/ 86400, hours = seconds % 86400 ~/ 3600;
-  final minutes = seconds % 3600 ~/ 60;
-  if (days > 0) return '$days d $hours h';
-  if (hours > 0) return '$hours h $minutes min';
-  return '$minutes min';
-}
-
 /// What the computer is doing now. Everything here comes from Windows, the
 /// graphics driver and Intel's own driver; nothing reads the processor
 /// through a helper driver of Ember's own, because Ember has none.
@@ -133,7 +125,7 @@ class MonitorPage extends StatelessWidget {
               Stat(
                 label: 'Running for',
                 icon: AppIcons.clock,
-                value: _uptime(r.uptimeSeconds!),
+                value: uptimeWords(r.uptimeSeconds!),
               ),
           ],
         ),

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ember/app_settings.dart';
+import 'package:ember/hw/monitor.dart';
 import 'package:ember/hw/raw.dart';
 import 'package:ember/hw/sim.dart';
 import 'package:ember/screen/des.dart';
@@ -589,9 +590,9 @@ void main() {
     expect(addressLabel('Ethernet 2', '100.101.4.7'), 'Tailscale');
     expect(addressLabel('Wi-Fi', '192.168.1.20'), 'Wi-Fi');
     expect(addressLabel('Ethernet', '100.20.4.7'), 'Ethernet');
-    expect(uptimeWords(3 * 86400 + 4 * 3600), 'Up 3 d 4 h');
-    expect(uptimeWords(2 * 3600 + 300), 'Up 2 h 5 min');
-    expect(uptimeWords(120), 'Up 2 min');
+    expect(uptimeWords(3 * 86400 + 4 * 3600), '3 d 4 h');
+    expect(uptimeWords(2 * 3600 + 300), '2 h 5 min');
+    expect(uptimeWords(120), '2 min');
     PanelData at(Map<String, dynamic> session) =>
         PanelData(host: 'x', now: DateTime(2026), session: session);
     expect(

@@ -64,13 +64,6 @@ String addressLabel(String adapter, String address) {
   return adapter;
 }
 
-String uptimeWords(int seconds) {
-  final days = seconds ~/ 86400, hours = seconds % 86400 ~/ 3600;
-  if (days > 0) return 'Up $days d $hours h';
-  final minutes = seconds % 3600 ~/ 60;
-  return hours > 0 ? 'Up $hours h $minutes min' : 'Up $minutes min';
-}
-
 class _Ink {
   final Color page, raised, sunken, ink, ink2, ink3, clay, hot, line;
   const _Ink({
@@ -407,7 +400,7 @@ void paintPanel(
       '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][data.now.month - 1]}';
   canvas.drawParagraph(
     _words(
-      uptime == null ? date : '$date   ${uptimeWords(uptime)}',
+      uptime == null ? date : '$date   Up ${uptimeWords(uptime)}',
       ink.ink3,
       size: 12,
       width: width - 56,

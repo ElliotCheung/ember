@@ -83,6 +83,14 @@ class Reading {
   }
 }
 
+/// How long the computer has been running: "3 d 4 h", "2 h 5 min", "2 min".
+String uptimeWords(int seconds) {
+  final days = seconds ~/ 86400, hours = seconds % 86400 ~/ 3600;
+  if (days > 0) return '$days d $hours h';
+  final minutes = seconds % 3600 ~/ 60;
+  return hours > 0 ? '$hours h $minutes min' : '$minutes min';
+}
+
 int? _int(dynamic value) => value is num ? value.round() : null;
 double? _double(dynamic value) => value is num ? value.toDouble() : null;
 

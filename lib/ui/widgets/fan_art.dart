@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../art_ink.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// The cooling page's drawings: a fan that turns as a stop-frame film does,
 /// a thermometer, the three breezes of the fan modes and a slider. All of
@@ -441,7 +442,7 @@ class PictureStat extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
     child: Row(
       children: [
-        SizedBox(width: 64, height: 64, child: Center(child: picture)),
+        SizedBox.square(dimension: _side, child: Center(child: picture)),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -455,29 +456,7 @@ class PictureStat extends StatelessWidget {
                 style: context.caption,
               ),
               const SizedBox(height: 4),
-              // Number and unit on one baseline, and on two lines when
-              // the text is set too large for one.
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: 4,
-                children: [
-                  Text(value, style: context.serif(26)),
-                  if (unit != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(unit!, style: context.bodySecondary),
-                    ),
-                ],
-              ),
-              if (note != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  note!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.caption,
-                ),
-              ],
+              ...numberAndNote(context, value, unit: unit, note: note),
             ],
           ),
         ),
