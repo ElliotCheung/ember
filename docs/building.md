@@ -12,6 +12,9 @@ and PowerShell 7.
 at the first step that fails. It takes the Flutter it finds, so run
 `tool/bootstrap_flutter.ps1` again when the pinned version moves: another
 version that is there is put aside as `flutter-<version>`, and can be deleted.
+The version is in `tool/flutter.pin`, and
+[paper_clay's steps](https://github.com/ElliotCheung/paper_clay#a-new-flutter)
+say how to move it.
 `-SkipTests` leaves the tests out (the format check and the analysis still
 run), and `-Flutter <flutter.bat>` names another SDK than the pinned one. The
 tests run against a pretend NUC and pretend screens: building touches no
