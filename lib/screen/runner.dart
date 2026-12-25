@@ -67,41 +67,21 @@ String? get screenStatusPath {
       : '${File(settings).parent.path}\\screen-status.json';
 }
 
-/// The last word from the screen program, or null when there is none or
-/// it is older than [fresh]: the program is not running.
-ScreenStatus? readScreenStatus(
-  String path, {
-  Duration fresh = const Duration(seconds: 15),
-  DateTime? now,
-}) {
+/// The last word from the screen program, or null when there is none or it
+/// is older than fifteen seconds: the program is not running. The window asks
+/// this, so it does not wait for the disk.
+Future<ScreenStatus?> readScreenStatus(String path, {DateTime? now}) async {
   try {
-    return _status(File(path).readAsStringSync(), fresh, now);
+    final json = jsonDecode(await File(path).readAsString());
+    if (json is! Map) return null;
+    final at = DateTime.tryParse('${json['at']}');
+    if (at == null) return null;
+    final age = (now ?? DateTime.now()).difference(at).abs();
+    if (age > const Duration(seconds: 15)) return null;
+    return ScreenStatus.fromJson(json);
   } on Object {
     return null;
   }
-}
-
-/// [readScreenStatus] without making the caller wait for the disk: what
-/// the window uses.
-Future<ScreenStatus?> readScreenStatusLater(
-  String path, {
-  Duration fresh = const Duration(seconds: 15),
-  DateTime? now,
-}) async {
-  try {
-    return _status(await File(path).readAsString(), fresh, now);
-  } on Object {
-    return null;
-  }
-}
-
-ScreenStatus? _status(String text, Duration fresh, DateTime? now) {
-  final json = jsonDecode(text);
-  if (json is! Map) return null;
-  final at = DateTime.tryParse('${json['at']}');
-  if (at == null) return null;
-  if ((now ?? DateTime.now()).difference(at).abs() > fresh) return null;
-  return ScreenStatus.fromJson(json);
 }
 
 /// The part of Ember that keeps the USB screen showing this computer's

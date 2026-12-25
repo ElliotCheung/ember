@@ -41,7 +41,7 @@ class RealScreenControl implements ScreenControl {
   @override
   Future<ScreenStatus?> status() async {
     final path = screenStatusPath;
-    return path == null ? null : readScreenStatusLater(path);
+    return path == null ? null : readScreenStatus(path);
   }
 }
 

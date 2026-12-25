@@ -253,7 +253,7 @@ void main() {
         expect(sim.glass.toSet().length, greaterThan(20));
         expect(runner.shown!.presence, 'Remote Desktop from STUDY-LAPTOP');
         expect(runner.shown!.addresses.single.address, '100.101.4.7');
-        expect(readScreenStatus(status)!.port, 'COM7');
+        expect((await readScreenStatus(status))!.port, 'COM7');
         // It only reads.
         expect(hw.log, isEmpty);
 
@@ -300,7 +300,7 @@ void main() {
       );
       await tester.runAsync(() async {
         expect(await runner.tick(), isTrue);
-        expect(readScreenStatus(status)!.state, ScreenState.looking);
+        expect((await readScreenStatus(status))!.state, ScreenState.looking);
         final first = File(status).readAsStringSync();
         for (var i = 0; i < 5; i++) {
           expect(await runner.tick(), isTrue);
@@ -318,7 +318,7 @@ void main() {
         sim.attached = true;
         await runner.tick();
         expect(runner.last!.state, ScreenState.showing);
-        expect(readScreenStatus(status)!.state, ScreenState.showing);
+        expect((await readScreenStatus(status))!.state, ScreenState.showing);
         expect(runner.pace, const Duration(seconds: 2));
 
         // A new picture is not news; only that it is still showing is.
@@ -337,7 +337,7 @@ void main() {
           await runner.tick();
         }
         expect(runner.last!.state, ScreenState.problem);
-        expect(readScreenStatus(status)!.state, ScreenState.problem);
+        expect((await readScreenStatus(status))!.state, ScreenState.problem);
         expect(runner.pace, const Duration(seconds: 6));
         final calls = backend.calls;
         await runner.tick();
@@ -361,7 +361,7 @@ void main() {
       expect((await output.look()).state, ScreenState.looking);
     });
 
-    test('an old status means the program is not running', () {
+    test('an old status means the program is not running', () async {
       final path = '${folder.path}/screen-status.json';
       File(path).writeAsStringSync(
         jsonEncode({
@@ -369,12 +369,12 @@ void main() {
           'at': DateTime(2026, 12, 13, 7, 0).toIso8601String(),
         }),
       );
-      expect(
-        readScreenStatus(path, now: DateTime(2026, 12, 13, 7, 0, 5))!.state,
-        ScreenState.looking,
-      );
-      expect(readScreenStatus(path, now: DateTime(2026, 12, 13, 7, 5)), isNull);
-      expect(readScreenStatus('${folder.path}/missing.json'), isNull);
+      final soon = DateTime(2026, 12, 13, 7, 0, 5);
+      final gone = DateTime(2026, 12, 13, 7, 5);
+      final status = await readScreenStatus(path, now: soon);
+      expect(status!.state, ScreenState.looking);
+      expect(await readScreenStatus(path, now: gone), isNull);
+      expect(await readScreenStatus('${folder.path}/missing.json'), isNull);
     });
 
     test('each program saves only what it changed', () {
