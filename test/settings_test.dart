@@ -127,6 +127,8 @@ void main() {
     ]);
   });
 
+  // Six hundred writes, each down to the disk: 14 seconds on a machine of
+  // GitHub's with a good day, more than the usual 30 on one with a bad one.
   test('two programs writing at once: no half file is ever read and no '
       'change is lost', () async {
     final window = AppSettings.at(path)
@@ -170,5 +172,5 @@ void main() {
     expect(end.screenBrightness, brightness, reason: "the window's change");
     expect(end.widgetAt, (times - 1, (times - 1) * 2), reason: "the other's");
     expect(end.screenFlipped, (times - 1).isEven);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
