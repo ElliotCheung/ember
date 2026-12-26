@@ -3,7 +3,12 @@
 - **Lights.** Each light the firmware lists (power button, skull, front
   lights): what it shows, brightness, style, speed and colour, for each
   state of the computer. Changes go to the firmware at once and are read
-  back. *Keep after restart* asks the firmware to save them. A drawing of
+  back. *Keep after restart* asks the firmware to save them. After *Turn all
+  off*, *Turn back on* has each light show again what it did, for as long as
+  Ember stays open. On the NUC 11 Enthusiast a light keeps one colour
+  whatever it shows, with another for standby, and *Always on* has no
+  brightness: *Power state* in the Solid style is a steady light too, and has
+  one. A drawing of
   the case shows each light as it is set now, and a click on a light picks
   it. The drawing follows Intel's own drawings of the case: the skull on the
   lid as a lit outline, the three small front lights in a row between the

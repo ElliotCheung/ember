@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:ember/hub.dart';
 import 'package:ember/hw/cooling.dart';
-import 'package:ember/hw/leds.dart';
 import 'package:ember/hw/raw.dart';
 import 'package:ember/hw/report.dart';
 import 'package:ember/hw/sim.dart';
@@ -45,7 +44,7 @@ void main() {
       final problem = await hub.choosePower('LOW POWER');
       backend.fault = null;
       expect(problem, contains('0x00000057'));
-      await hub.changeLight(0, Indicator.powerState, {0: 40});
+      await hub.changeLight(hub.leds!.zones.first, {0: 40});
 
       final report = await hub.report();
       expect(

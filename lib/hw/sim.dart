@@ -5,16 +5,29 @@ import 'cooling.dart';
 import 'leds.dart';
 import 'raw.dart';
 
+/// Whose lights the pretend NUC has.
+enum SimLights {
+  /// The NUC 11 Enthusiast's: every question and setting is answered as its
+  /// firmware's own code does it, slips included. docs/hardware.md has what
+  /// was read there, and test/firmware_test.dart compares the two.
+  nuc11,
+
+  /// Everything the specification describes, each setting on its own, for
+  /// what that NUC leaves out.
+  specification,
+}
+
 /// A pretend NUC, for the demo mode and the tests. It answers the firmware
-/// calls and driver requests the way the published interface and Intel's
-/// own service describe them, and remembers what it is told, so every
-/// screen can be tried with nothing at stake.
+/// calls and driver requests the way a real one's firmware, the published
+/// interface and Intel's own service do, and remembers what it is told, so
+/// every screen can be tried with nothing at stake.
 ///
 /// The method names for the lights are made up: real firmware has its own,
 /// which is why Ember finds them by number.
 class SimHw implements RawHw {
   final EcKind ec;
   final bool hasFirmware;
+  final SimLights lights;
 
   /// How it answers "what does this light show": with the indicator's
   /// number, as the specification says, or with its bit, as some firmware
@@ -42,6 +55,7 @@ class SimHw implements RawHw {
   SimHw({
     this.ec = EcKind.nuc21,
     this.hasFirmware = true,
+    this.lights = SimLights.nuc11,
     this.indicatorCoding = IndicatorCoding.number,
     this.deafLights = false,
     Map<int, int>? showing,
@@ -51,13 +65,41 @@ class SimHw implements RawHw {
   }) {
     _table = _tableFor(_preset(1));
     if (showing != null) _indicator.addAll(showing);
+    for (final type in _zones) {
+      for (final MapEntry(key: indicator, value: listed) in _listed.entries) {
+        for (final item in itemsFor(indicator, ColorKind.rgb)) {
+          final value = _start(type, indicator, item);
+          if (listed & (1 << item.index) == 0 || value == null) continue;
+          _values[_place(type, indicator, item)] = value;
+        }
+      }
+    }
   }
 
   static const _zones = [0, 2, 4, 5, 6];
-  static const _indicatorMask = 0x67;
+
+  /// The settings listed for each thing a light can show, one bit each.
+  late final Map<int, int> _listed = switch (lights) {
+    SimLights.nuc11 => const {
+      Indicator.powerState: 0x03f03f,
+      Indicator.drive: 0x1f,
+      Indicator.network: 0x1e,
+      Indicator.software: 0x3f,
+      Indicator.powerLimit: 0x1f,
+    },
+    SimLights.specification => {
+      for (var indicator = 0; indicator < Indicator.off; indicator++)
+        indicator: itemsFor(
+          indicator,
+          ColorKind.rgb,
+        ).fold(0, (mask, item) => mask | 1 << item.index),
+    },
+  };
 
   final Map<int, int> _indicator = {0: 0, 2: 0, 4: 1, 5: 2, 6: 5};
-  final Map<(int, int, int), int> _values = {};
+
+  /// The light settings, by where they are kept.
+  final Map<Object, int> _values = {};
   bool saved = false;
 
   late Uint8List _table;
@@ -70,28 +112,50 @@ class SimHw implements RawHw {
     ('LOW POWER', 28, 40, 8),
   ];
 
-  int _default(int zone, ItemSpec item) => switch (item.kind) {
+  /// What a setting starts with. Nobody has had a light always on yet: it
+  /// has no style there, and its speed is nothing.
+  int? _start(int type, int indicator, ItemSpec item) => switch (item.kind) {
     ItemKind.brightness => 80,
-    ItemKind.behavior => zone == 2 ? 1 : 0,
-    ItemKind.frequency => 4,
-    ItemKind.red => const {0: 0x2c, 2: 0xc9, 4: 0xff, 5: 0x20, 6: 0xf0}[zone]!,
+    ItemKind.behavior =>
+      indicator == Indicator.software
+          ? null
+          : type == 2
+          ? 1
+          : 0,
+    ItemKind.frequency => indicator == Indicator.software ? 0 : 4,
+    ItemKind.red => const {0: 0x2c, 2: 0xc9, 4: 0xff, 5: 0x20, 6: 0xf0}[type]!,
     ItemKind.green => const {
       0: 0x7b,
       2: 0x6a,
       4: 0xff,
       5: 0xc0,
       6: 0xa0,
-    }[zone]!,
-    ItemKind.blue => const {0: 0xe5, 2: 0x4b, 4: 0xff, 5: 0x60, 6: 0x10}[zone]!,
+    }[type]!,
+    ItemKind.blue => const {0: 0xe5, 2: 0x4b, 4: 0xff, 5: 0x60, 6: 0x10}[type]!,
     _ => 0,
   };
+
+  /// Where a setting is kept. The NUC 11 has one colour for a light,
+  /// whatever it shows, and another for standby.
+  Object _place(int type, int indicator, ItemSpec item) =>
+      switch ((lights, item.kind)) {
+        (SimLights.nuc11, ItemKind.red || ItemKind.green || ItemKind.blue) => (
+          type,
+          item.index >= 12,
+          item.kind,
+        ),
+        _ => (type, indicator, item.index),
+      };
 
   @override
   Map<String, String> systemInfo() => {
     'manufacturer': 'Intel(R) Client Systems',
     'product': 'NUC11PHi7',
     'board': 'NUC11PHBi7',
-    'bios': 'PHTGL579.0077.2023.0428.1640',
+    'bios': switch (lights) {
+      SimLights.nuc11 => 'PHTGL579.0077.2023.0428.1640',
+      SimLights.specification => 'PRETEND1.0001.2023.0428.1640',
+    },
     'biosDate': '04/28/2023',
     'processor': '11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz',
     'windows': 'Windows Server 2025 Standard',
@@ -127,18 +191,36 @@ class SimHw implements RawHw {
   Uint8List _answer(int status, [List<int> data = const []]) =>
       Uint8List.fromList([status, ...data, 0, 0, 0].sublist(0, 4));
 
-  int _itemMask(int indicator) {
-    var mask = 0;
-    for (final item in itemsFor(indicator, ColorKind.rgb)) {
-      mask |= 1 << item.index;
+  /// The setting an answer or a change is about, or null when the code has
+  /// none by that number: the brightness of a light that is always on is
+  /// listed by the NUC 11, and then forgotten.
+  ItemSpec? _item(int indicator, int index) {
+    if (lights == SimLights.nuc11 &&
+        indicator == Indicator.software &&
+        index == 0) {
+      return null;
     }
-    return mask;
+    return itemsFor(indicator, ColorKind.rgb)
+        .where((item) => item.index == index)
+        .where((item) => _listed[indicator]! & (1 << item.index) != 0)
+        .firstOrNull;
   }
 
-  ItemSpec? _item(int indicator, int index) => itemsFor(
-    indicator,
-    ColorKind.rgb,
-  ).where((item) => item.index == index).firstOrNull;
+  /// The answer to a setting of a light or of something to show that this
+  /// firmware does not have; null when it has both.
+  int? _refusal(int type, int indicator) => !_zones.contains(type)
+      ? (type == 1 || type == 3 ? 0xE1 : 0xE2)
+      : _listed.containsKey(indicator)
+      ? null
+      : 0xE2;
+
+  /// The highest number that means something. The choices are kept as one
+  /// bit each; any other number leaves a choice as good as never made.
+  int _highest(ItemKind kind) => switch (kind) {
+    ItemKind.behavior || ItemKind.driveBehavior => 3,
+    ItemKind.limitScheme => 1,
+    _ => 255,
+  };
 
   @override
   Uint8List wmiCall(String method, List<int> input) {
@@ -151,63 +233,85 @@ class SimHw implements RawHw {
     final c = [...input, 0, 0, 0, 0];
     switch (method) {
       case 'QueryLed':
+        final known = _zones.contains(c[1]);
         switch (c[0]) {
           case 0:
-            var types = 0;
-            for (final zone in _zones) {
-              types |= 1 << zone;
-            }
-            return _answer(0, [types]);
+            return _answer(0, [
+              _zones.fold(0, (types, type) => types | 1 << type),
+            ]);
           case 1:
-            return _zones.contains(c[1]) ? _answer(0, [4]) : _answer(0xE2);
+            return known ? _answer(0, [4]) : _answer(0xE2);
           case 2:
-            return _zones.contains(c[1])
-                ? _answer(0, [_indicatorMask])
+            return known
+                ? _answer(0, [
+                    _listed.keys.fold(1 << Indicator.off, (m, i) => m | 1 << i),
+                  ])
                 : _answer(0xE2);
           case 3:
-            if (!_zones.contains(c[1])) return _answer(0xE2);
-            if (_indicatorMask & (1 << c[2]) == 0) return _answer(0xE4);
-            final mask = _itemMask(c[2]);
-            return _answer(0, [mask & 0xff, (mask >> 8) & 0xff, mask >> 16]);
+            final mask = known ? _listed[c[2]] : null;
+            return mask == null
+                ? _answer(0xE2)
+                : _answer(0, [mask & 0xff, (mask >> 8) & 0xff, mask >> 16]);
         }
-        return _answer(0xE1);
+        return _answer(0xE4);
       case 'GetLed':
-        if (!_zones.contains(c[1])) return _answer(0xE2);
         if (c[0] == 0) {
+          if (!_zones.contains(c[1])) return _answer(0xE2);
           final now = _indicator[c[1]]!;
+          if (now != Indicator.off && !_listed.containsKey(now)) {
+            return _answer(0xE4);
+          }
           return _answer(0, [
             indicatorCoding == IndicatorCoding.number ? now : 1 << now,
           ]);
         }
         if (c[0] == 1) {
+          final refusal = _refusal(c[1], c[2]);
+          if (refusal != null) return _answer(refusal);
           final item = _item(c[2], c[3]);
-          if (item == null) return _answer(0xE4);
-          return _answer(0, [
-            _values[(c[1], c[2], c[3])] ?? _default(c[1], item),
-          ]);
+          final value = item == null ? null : _values[_place(c[1], c[2], item)];
+          return value == null ? _answer(0xE4) : _answer(0, [value]);
         }
-        return _answer(0xE1);
+        return _answer(0xE4);
       case 'SetLedIndicator':
-        if (!_zones.contains(c[0])) return _answer(0xE2);
-        if (c[1] > 6 || _indicatorMask & (1 << c[1]) == 0) {
-          return _answer(0xE4);
+        if (!_zones.contains(c[0])) {
+          return _answer(c[0] == 1 || c[0] == 3 ? 0xE1 : 0xE4);
+        }
+        if (c[1] != Indicator.off && !_listed.containsKey(c[1])) {
+          return _answer(0xE2);
         }
         if (!deafLights) _indicator[c[0]] = c[1];
         log.add('led ${c[0]} indicator ${c[1]}');
         return _answer(0);
       case 'SetLedControlItem':
-        if (!_zones.contains(c[0])) return _answer(0xE2);
+        final refusal = _refusal(c[0], c[1]);
+        if (refusal != null) return _answer(refusal);
         final item = _item(c[1], c[2]);
         if (item == null) return _answer(0xE4);
-        final (low, high) = itemRange(item.kind);
-        if (c[3] < low || c[3] > high) return _answer(0xE4);
-        if (!deafLights) _values[(c[0], c[1], c[2])] = c[3];
+        // Another slip: front light 3's blue, while it is always on, is
+        // kept as front light 1's.
+        final slip =
+            lights == SimLights.nuc11 &&
+            c[0] == 6 &&
+            c[1] == Indicator.software &&
+            item.kind == ItemKind.blue;
+        final place = _place(slip ? 4 : c[0], c[1], item);
+        if (deafLights) {
+          // It says yes, and that is all.
+        } else if (c[3] > _highest(item.kind)) {
+          _values.remove(place);
+        } else {
+          _values[place] = c[3];
+        }
         log.add('led ${c[0]} indicator ${c[1]} item ${c[2]} = ${c[3]}');
         return _answer(0);
       case 'SaveLedConfig':
+        if (c[0] != 1) return _answer(0xE1);
         saved = true;
         log.add('led save');
         return _answer(0);
+      case 'SwitchLedType':
+        return _answer(0xE1);
       case 'LedSpecVersion':
         return _answer(0, [0x26, 0x01]);
       case Wmi.capability:

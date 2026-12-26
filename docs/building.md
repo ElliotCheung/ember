@@ -44,9 +44,23 @@ $env:EMBER_HW_DLL = 'build\windows\x64\runner\Release\ember_hw.dll'
 & $flutter test test/native_test.dart
 ```
 
+The pretend NUC answers for its lights as the firmware of a NUC 11 Enthusiast
+does. To compare the two again, after a BIOS update or a change to
+`lib/hw/sim.dart`, put two files in one folder: `acpiexec.exe` from ACPICA's
+Windows tools, and as `dsdt.aml` the NUC's own DSDT table, which Windows keeps
+in the registry under `HKLM\HARDWARE\ACPI\DSDT`. The table's code runs in that
+simulator and not on the computer, which takes about four minutes:
+
+```powershell
+$env:EMBER_ACPI = 'C:\a\folder'
+& $flutter test test/firmware_test.dart
+```
+
+The table is Intel's, so it stays out of this repository.
+
 GitHub builds every push on Windows. It tries the helper in the same way, then
 installs the setup, starts the installed copy, installs over it and uninstalls
-it, and fails if anything is left behind. The setup has not been run on a NUC.
+it, and fails if anything is left behind.
 
 ## A release
 
@@ -66,6 +80,6 @@ Work on the interface follows [AGENTS.md](../AGENTS.md): build on the shared `pa
 | `lib/tries.dart` | The list of changes tried and what came of them, for the report and `last-run.txt` |
 | `lib/ui/` | Screens; the window, the look and the pieces come from the paper_clay package (`theme.dart` passes it on); the pictures in `widgets/` are the hand-drawn parts; `desk_widget.dart` is the desktop widget; `close_question.dart` asks before closing on a held level; `screen_panel.dart` is the picture for the USB screen |
 | `windows/runner/` | The window: the usual one, the small borderless one for `--widget`, or one that is never shown for `--screen` |
-| `test/` | `hw_test.dart`, `hub_test.dart`, `worker_test.dart`, `settings_test.dart`, `tries_test.dart`, `close_test.dart`, `last_choice_test.dart`, `sampling_test.dart`, `app_test.dart`, `states_test.dart`, `navigation_test.dart`, `text_scale_test.dart`, `rules_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper |
+| `test/` | `hw_test.dart`, `hub_test.dart`, `worker_test.dart`, `settings_test.dart`, `tries_test.dart`, `close_test.dart`, `last_choice_test.dart`, `sampling_test.dart`, `app_test.dart`, `states_test.dart`, `navigation_test.dart`, `lights_page_test.dart`, `text_scale_test.dart`, `rules_test.dart` and `screen_test.dart` run anywhere against the pretend NUC and pretend screens; `native_test.dart` runs on Windows against the built helper, and `firmware_test.dart` against a real firmware's code in a simulator |
 | `installer/` | The Inno Setup script for the installer, the page it shows first and its mark |
 | `tool/` | `build.ps1` checks, tests and builds; `installer.ps1` builds the setup and, with `-Install`, updates the installed copy; `bootstrap_flutter.ps1` fetches the pinned Flutter; `draw_icon.dart` draws the icon |

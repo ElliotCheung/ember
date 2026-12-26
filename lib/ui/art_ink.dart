@@ -45,6 +45,9 @@ abstract final class ArtInk {
   static const ledWhite = Color(0xFFFFFFFF);
   static const ledAmber = Color(0xFFFFB000);
 
+  /// Where a light starts that goes from green to red by itself.
+  static const ledGreen = Color(0xFF00C853);
+
   /// A colour the firmware gives as red, green and blue.
   static Color led(int rgb) => Color(0xFF000000 | rgb);
 }

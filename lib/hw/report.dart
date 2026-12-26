@@ -146,18 +146,24 @@ String buildReport(RawHw hw, String appVersion) {
   if (query != null) {
     line('types: ${guard(() => hex(hw.wmiCall(query, [0, 0, 0, 0])))}');
   }
+  // A question the firmware would not answer is asked again for its own
+  // words.
+  String refusal(List<int> question) =>
+      '(${guard(() => hex(hw.wmiCall(leds.link[LedMethod.get]!, question)))})';
   for (final zone in leds.zones) {
+    final raw = zone.rawIndicator, shows = zone.indicator;
     line(
       '${zone.type} ${zone.name}: ${zone.color.name}, choices 0x'
-      '${zone.indicators.toRadixString(16)}, showing raw 0x'
-      '${zone.rawIndicator.toRadixString(16)} = '
-      '${zone.indicator == null ? 'unreadable' : Indicator.name(zone.indicator!)}',
+      '${zone.indicators.toRadixString(16)}, showing raw '
+      '${raw == null ? refusal([0, zone.type, 0, 0]) : '0x${raw.toRadixString(16)}'}'
+      ' = ${shows == null ? 'unreadable' : Indicator.name(shows)}',
     );
-    if (zone.values.isNotEmpty) {
-      line(
-        '    ${zone.values.entries.map((e) => '${e.key}=${e.value}').join(' ')}',
-      );
-    }
+    if (shows == null || zone.items.isEmpty) continue;
+    final settings = [
+      for (final ItemSpec(:index) in zone.items)
+        '$index=${zone.values[index] ?? refusal([1, zone.type, shows, index])}',
+    ];
+    line('    ${settings.join(' ')}');
   }
 
   section('Windows sensors');

@@ -487,71 +487,92 @@ class Hub extends ChangeNotifier {
   }
 
   /// Each of these returns null when the computer confirmed the change, or
-  /// a sentence saying what went wrong.
-  Future<String?> chooseIndicator(int type, int indicator) => _write(
-    '${zoneName(type)}: show ${Indicator.name(indicator)}',
-    () => _light(
+  /// a sentence saying what went wrong. A light is changed as the page last
+  /// showed it.
+  Future<String?> chooseIndicator(LedZone zone, int indicator) => _write(
+    '${zone.name}: show ${Indicator.name(indicator)}',
+    () => _lights(
       _run('change a light', setIndicator, (
         leds!.link,
-        type,
+        zone,
         indicator,
-        leds!.coding,
-      ), writeTimeout),
+      ), writeTimeout).then((zone) => [zone]),
     ),
   );
 
-  Future<String?> changeLight(int type, int indicator, Map<int, int> values) =>
-      _write(
-        '${zoneName(type)}, ${Indicator.name(indicator)}: '
-        '${_settings(type, values)}',
-        () => _light(
-          _run('change a light', setItems, (
-            leds!.link,
-            type,
-            indicator,
-            values,
-            leds!.coding,
-          ), writeTimeout),
-        ),
-      );
+  Future<String?> changeLight(LedZone zone, Map<int, int> values) => _write(
+    '${zone.name}, ${Indicator.name(zone.indicator!)}: '
+    '${_settings(zone, values)}',
+    () => _lights(
+      _run('change a light', setItems, (
+        leds!.link,
+        zone,
+        values,
+      ), writeTimeout).then((zone) => [zone]),
+    ),
+  );
 
   /// What [values] of a light are, for the list of changes: "brightness 40".
-  String _settings(int type, Map<int, int> values) {
-    final zone = leds?.zones.where((z) => z.type == type).firstOrNull;
-    return [
-      for (final MapEntry(:key, :value) in values.entries)
-        switch (zone?.items.where((item) => item.index == key).firstOrNull) {
-          null => 'setting $key = $value',
-          final item =>
-            '${item.kind.name} $value'
-                '${item.group.isEmpty ? '' : ' (${item.group.toLowerCase()})'}',
-        },
-    ].join(', ');
-  }
+  static String _settings(LedZone zone, Map<int, int> values) => [
+    for (final MapEntry(:key, :value) in values.entries)
+      switch (zone.items.where((item) => item.index == key).firstOrNull) {
+        null => 'setting $key = $value',
+        final item =>
+          '${item.kind.name} $value'
+              '${item.group.isEmpty ? '' : ' (${item.group.toLowerCase()})'}',
+      },
+  ].join(', ');
 
-  Future<String?> lightsOff() => _write('All lights off', () async {
-    try {
-      leds = await _run('lights off', allOff, (
-        leds!.link,
-        _coding,
-      ), writeTimeout);
-    } on Object {
-      await _reread();
-      rethrow;
+  /// What each light showed when Ember turned them all off in this run.
+  final _shown = <int, int>{};
+
+  /// Whether every light is off.
+  bool get lightsAreOff =>
+      leds?.zones.every((zone) => zone.indicator == Indicator.off) ?? false;
+
+  /// Whether Ember turned the lights off and can have them back as they were.
+  bool get canRelight => lightsAreOff && _shown.isNotEmpty;
+
+  Future<String?> lightsOff() => _write('All lights off', () {
+    final lit = [
+      for (final zone in leds!.zones)
+        if (zone.indicator != Indicator.off) zone,
+    ];
+    for (final zone in lit) {
+      if (zone.indicator case final shown?) _shown[zone.type] = shown;
     }
+    return _lights(
+      _run('lights off', setIndicators, (
+        leds!.link,
+        [for (final zone in lit) (zone, Indicator.off)],
+      ), writeTimeout),
+    );
   });
 
-  /// Takes the light a change read back. When the change failed, reads the
-  /// lights again, so the page shows what the computer says and not what
+  /// Has each light show again what it did before [lightsOff].
+  Future<String?> relight() => _write('Lights back on', () async {
+    await _lights(
+      _run('lights back on', setIndicators, (
+        leds!.link,
+        [
+          for (final zone in leds!.zones)
+            if (_shown[zone.type] case final shown?) (zone, shown),
+        ],
+      ), writeTimeout),
+    );
+    _shown.clear();
+  });
+
+  /// Takes the lights a change read back. When the change failed, reads all
+  /// of them again, so the page shows what the computer says and not what
   /// it showed before.
-  Future<void> _light(Future<LedZone> change) async {
+  Future<void> _lights(Future<List<LedZone>> change) async {
+    final known = leds?.coding;
     try {
-      final zone = await change;
-      final changed = zone.coding != leds?.coding;
-      _replace(zone);
+      (await change).forEach(_replace);
       // The change showed that the firmware answers the other way from
       // what Ember had taken on trust: read the other lights that way too.
-      if (changed) await _reread();
+      if (leds?.coding != known) await _reread();
     } on Object {
       await _reread();
       rethrow;

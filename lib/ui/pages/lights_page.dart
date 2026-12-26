@@ -73,10 +73,8 @@ class _LightsPageState extends State<LightsPage> {
     }
   }
 
-  void _change(LedZone zone, Map<int, int> values) => _do(
-    _hub.changeLight(zone.type, zone.indicator!, values),
-    '${zone.name} did not change',
-  );
+  void _change(LedZone zone, Map<int, int> values) =>
+      _do(_hub.changeLight(zone, values), '${zone.name} did not change');
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -95,16 +93,28 @@ class _LightsPageState extends State<LightsPage> {
         actions: zones.isEmpty
             ? const []
             : [
-                Button(
-                  key: const ValueKey('lights-off'),
-                  onPressed: _hub.busy
-                      ? null
-                      : () => _do(
-                          _hub.lightsOff(),
-                          'The lights did not all turn off',
-                        ),
-                  child: const Text('Turn all off'),
-                ),
+                if (_hub.canRelight)
+                  Button(
+                    key: const ValueKey('lights-back'),
+                    onPressed: _hub.busy
+                        ? null
+                        : () => _do(
+                            _hub.relight(),
+                            'The lights did not all come back on',
+                          ),
+                    child: const Text('Turn back on'),
+                  )
+                else
+                  Button(
+                    key: const ValueKey('lights-off'),
+                    onPressed: _hub.busy || _hub.lightsAreOff
+                        ? null
+                        : () => _do(
+                            _hub.lightsOff(),
+                            'The lights did not all turn off',
+                          ),
+                    child: const Text('Turn all off'),
+                  ),
                 FilledButton(
                   key: const ValueKey('lights-keep'),
                   onPressed: _hub.busy
@@ -112,7 +122,7 @@ class _LightsPageState extends State<LightsPage> {
                       : () => _do(
                           _hub.keepLights(),
                           'The firmware did not save the lights',
-                          'The firmware will keep these lights after a restart',
+                          'Asked the firmware to keep these lights after a restart',
                         ),
                   child: const Text('Keep after restart'),
                 ),
@@ -214,8 +224,10 @@ class _LightsPageState extends State<LightsPage> {
     final rows = <Widget>[
       SettingRow(
         title: 'Shows',
-        description: indicator != null && indicator < Indicator.notes.length
+        description: indicator != null
             ? Indicator.notes[indicator]
+            : zone.rawIndicator == null
+            ? 'The firmware does not say. Pick something to set it.'
             : 'The firmware gave an answer Ember does not know',
         control: SizedBox(
           width: 220,
@@ -235,7 +247,7 @@ class _LightsPageState extends State<LightsPage> {
                 : (value) {
                     if (value == null || value == indicator) return;
                     _do(
-                      _hub.chooseIndicator(zone.type, value),
+                      _hub.chooseIndicator(zone, value),
                       '${zone.name} did not change',
                     );
                   },
@@ -262,7 +274,16 @@ class _LightsPageState extends State<LightsPage> {
       for (final item in items)
         ...switch (item.kind) {
           ItemKind.brightness => [
-            _slider(zone, item, 'Brightness', null, (v) => '$v%'),
+            if (zone.values.containsKey(item.index))
+              _slider(zone, item, 'Brightness', null, (v) => '$v%')
+            else
+              SettingRow(
+                title: 'Brightness',
+                description:
+                    'The firmware has none for ${Indicator.name(indicator!)}. '
+                    'Power state in the Solid style is a steady light too, '
+                    'and has one.',
+              ),
           ],
           ItemKind.behavior => [
             _choice(zone, item, 'Style', behaviorNames, width: 340),
@@ -301,7 +322,7 @@ class _LightsPageState extends State<LightsPage> {
             _choice(zone, item, 'Colours', limitSchemeNames, width: 260),
           ],
           ItemKind.red => [
-            if (green != null && blue != null)
+            if (green != null && blue != null && !zone.greenToRed)
               _colour(context, zone, red!, green, blue),
           ],
           ItemKind.green || ItemKind.blue => const <Widget>[],
@@ -339,8 +360,9 @@ class _LightsPageState extends State<LightsPage> {
     String Function(int) label,
   ) {
     final (low, high) = itemRange(item.kind);
-    final stored = (zone.values[item.index] ?? low).clamp(low, high);
-    final value = _draft[item.index] ?? stored;
+    // Can be outside the range: a speed nobody has set is 0.
+    final stored = zone.values[item.index];
+    final value = _draft[item.index] ?? (stored ?? low).clamp(low, high);
     return SettingRow(
       title: title,
       description: description,
@@ -392,12 +414,15 @@ class _LightsPageState extends State<LightsPage> {
     double width = 220,
   }) => SettingRow(
     title: title,
+    description: zone.values.containsKey(item.index)
+        ? null
+        : 'Not set yet. The light may stay dark until you pick one.',
     control: SizedBox(
       width: width,
       child: Segmented<int>(
         keyPrefix: 'light-item-${item.index}',
         items: [for (final (i, name) in names.indexed) (i, name)],
-        selected: zone.values[item.index] ?? 0,
+        selected: zone.values[item.index] ?? -1,
         onChanged: _hub.busy
             ? null
             : (value) {
@@ -433,6 +458,7 @@ class _LightsPageState extends State<LightsPage> {
     if (!_hexFocused && _hex.text != text) _hex.text = text;
     return SettingRow(
       title: 'Colour',
+      description: now == 0 ? 'Black keeps the light dark' : null,
       child: Wrap(
         spacing: 8,
         runSpacing: 8,

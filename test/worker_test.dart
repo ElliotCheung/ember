@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:ember/hw/leds.dart';
 import 'package:ember/hw/raw.dart';
 import 'package:ember/hw/sim.dart';
 import 'package:ember/hw/worker.dart';
@@ -49,6 +50,21 @@ void main() {
       expect(_calls, 0);
     },
   );
+
+  test('a light goes there and comes back changed', () async {
+    final worker = HwWorker(_open);
+    addTearDown(worker.close);
+    final state = await worker.run(readLeds, null);
+    final link = state.link;
+    var skull = state.zones[1];
+    skull = await worker.run(setIndicator, (link, skull, Indicator.software));
+    skull = await worker.run(setItems, (link, skull, {3: 1, 4: 2, 5: 3}));
+    expect((skull.indicator, skull.rgb), (Indicator.software, 0x010203));
+    final all = [for (final zone in state.zones) (zone, Indicator.off)];
+    expect(await worker.run(setIndicators, (link, all)), hasLength(5));
+    final after = await worker.run(readLeds, null);
+    expect(after.zones.map((z) => z.indicator), everyElement(Indicator.off));
+  });
 
   test('a call that hangs is given up, and the next one is answered by a '
       'fresh isolate', () async {

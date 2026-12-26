@@ -36,9 +36,126 @@ void main() {
       expect(power.name, 'Power button');
       expect(power.color, ColorKind.rgb);
       expect(power.indicator, Indicator.powerState);
-      expect(power.choices, [0, 1, 2, 5, 6]);
-      expect(power.items, hasLength(18));
+      expect(power.choices, [0, 1, 2, 4, 5, 6]);
+      expect(power.items.map((i) => i.group).toSet(), [
+        'When on',
+        'In standby',
+      ]);
+      expect(power.items, hasLength(12));
       expect(power.rgb, 0x2c7be5);
+
+      final all = readLeds(SimHw(lights: SimLights.specification), null);
+      expect(all.zones.first.choices, [0, 1, 2, 3, 4, 5, 6]);
+      expect(all.zones.first.items, hasLength(18));
+    });
+
+    // The fault this guards against: the firmware says yes to Always on, and
+    // lists a brightness there that it then refuses to read. Ember called
+    // the change failed, and after that showed no light at all.
+    test('a light can be always on', () {
+      final hw = SimHw();
+      final state = readLeds(hw, null);
+      final before = state.zones[1];
+      final skull = setIndicator(hw, (state.link, before, Indicator.software));
+      expect(skull.indicator, Indicator.software);
+      expect(skull.lit, isTrue);
+      expect(skull.rgb, before.rgb);
+      // It had no style there yet, and got Solid.
+      expect(skull.first(ItemKind.behavior), 0);
+      expect(hw.log, ['led 2 indicator 4', 'led 2 indicator 4 item 1 = 0']);
+      // The brightness is listed, and has no value.
+      expect(skull.items.first.kind, ItemKind.brightness);
+      expect(skull.values, isNot(contains(skull.items.first.index)));
+
+      final after = readLeds(hw, null);
+      expect(after.problem, isNull);
+      expect(after.zones.map((z) => z.type), [0, 2, 4, 5, 6]);
+      expect(after.zones[1].values, skull.values);
+    });
+
+    test('a light left always on without a style is still there, and can be '
+        'given one', () {
+      final hw = SimHw(showing: {2: Indicator.software});
+      final state = readLeds(hw, null);
+      expect(state.problem, isNull);
+      expect(state.zones, hasLength(5));
+      final skull = state.zones[1];
+      expect(skull.indicator, Indicator.software);
+      expect(skull.first(ItemKind.behavior), isNull);
+      final solid = setItems(hw, (state.link, skull, {1: 0}));
+      expect(solid.first(ItemKind.behavior), 0);
+      expect(readLeds(hw, null).zones[1].values, solid.values);
+    });
+
+    test('a light that will not say what it shows can still be told', () {
+      final hw = SimHw(showing: {2: 9});
+      final state = readLeds(hw, null);
+      expect(state.problem, isNull);
+      expect(state.zones, hasLength(5));
+      final skull = state.zones[1];
+      expect((skull.rawIndicator, skull.indicator), (null, null));
+      expect(skull.lit, isFalse);
+      final now = setIndicator(hw, (state.link, skull, Indicator.drive));
+      expect(now.indicator, Indicator.drive);
+    });
+
+    // Every light, everything it can show, every setting. It also guards
+    // against a slip in the firmware: front light 3's blue, while always on,
+    // is stored as front light 1's.
+    test('every setting of every light arrives, and moves no other light', () {
+      for (final lights in SimLights.values) {
+        final hw = SimHw(lights: lights);
+        final state = readLeds(hw, null);
+        for (var zone in state.zones) {
+          List<Object?> others() => [
+            for (final z in readLeds(hw, null).zones)
+              if (z.type != zone.type) (z.indicator, '${z.values}'),
+          ];
+          final untouched = others();
+          for (final choice in zone.choices) {
+            zone = setIndicator(hw, (state.link, zone, choice));
+            for (final item in zone.items) {
+              if (!zone.values.containsKey(item.index)) {
+                expect((choice, item.kind), (4, ItemKind.brightness));
+                continue;
+              }
+              final (low, high) = itemRange(item.kind);
+              for (final value in [high, low]) {
+                zone = setItems(hw, (state.link, zone, {item.index: value}));
+                final now = readLeds(
+                  hw,
+                  null,
+                ).zones.firstWhere((z) => z.type == zone.type);
+                expect(now.values[item.index], value);
+                expect(
+                  others(),
+                  untouched,
+                  reason:
+                      '${zone.name}, ${Indicator.name(choice)}, '
+                      '${item.kind.name}',
+                );
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('a style that moves gets a speed, unless it has one', () {
+      final hw = SimHw();
+      final state = readLeds(hw, null);
+      var skull = setIndicator(hw, (
+        state.link,
+        state.zones[1],
+        Indicator.software,
+      ));
+      expect(skull.first(ItemKind.frequency), 0);
+      skull = setItems(hw, (state.link, skull, {1: 1}));
+      expect(skull.first(ItemKind.behavior), 1);
+      expect(skull.first(ItemKind.frequency), 5);
+      skull = setItems(hw, (state.link, skull, {2: 9}));
+      skull = setItems(hw, (state.link, skull, {1: 3}));
+      expect(skull.first(ItemKind.frequency), 9);
     });
 
     test('finds the methods by number, whatever they are called', () {
@@ -135,9 +252,8 @@ void main() {
       final state = readLeds(hw, null);
       final zone = setIndicator(hw, (
         state.link,
-        2,
+        state.zones[1],
         Indicator.off,
-        state.coding,
       ));
       expect(zone.indicator, Indicator.off);
       expect(zone.items, isEmpty);
@@ -152,8 +268,9 @@ void main() {
         final hw = SimHw(indicatorCoding: coding);
         final state = readLeds(hw, null);
         expect(state.coding, coding);
+        var zone = state.zones.first;
         for (final choice in [Indicator.drive, Indicator.network]) {
-          final zone = setIndicator(hw, (state.link, 0, choice, state.coding));
+          zone = setIndicator(hw, (state.link, zone, choice));
           expect(zone.indicator, choice);
           expect(zone.coding, coding);
           expect(zone.items, isNotEmpty);
@@ -171,13 +288,7 @@ void main() {
         final power = state.zones.first;
         expect(power.indicator, Indicator.drive);
         final red = power.items.firstWhere((i) => i.kind == ItemKind.red);
-        final after = setItems(hw, (
-          state.link,
-          0,
-          Indicator.drive,
-          {red.index: 12},
-          state.coding,
-        ));
+        final after = setItems(hw, (state.link, power, {red.index: 12}));
         expect(after.values[red.index], 12);
         expect(hw.log, ['led 0 indicator 1 item ${red.index} = 12']);
       }
@@ -197,9 +308,8 @@ void main() {
 
       final zone = setIndicator(hw, (
         before.link,
-        0,
+        before.zones.first,
         Indicator.network,
-        before.coding,
       ));
       expect(zone.rawIndicator, 4);
       expect(zone.coding, IndicatorCoding.bit);
@@ -220,8 +330,9 @@ void main() {
     test('says what the firmware answered when a light does not change', () {
       final hw = SimHw(deafLights: true);
       final state = readLeds(hw, null);
+      final power = state.zones.first;
       expect(
-        () => setIndicator(hw, (state.link, 0, Indicator.drive, state.coding)),
+        () => setIndicator(hw, (state.link, power, Indicator.drive)),
         throwsA(
           isA<HwException>().having(
             (e) => e.toString(),
@@ -235,7 +346,7 @@ void main() {
         ),
       );
       expect(
-        () => setItems(hw, (state.link, 0, 0, {3: 201}, state.coding)),
+        () => setItems(hw, (state.link, power, {3: 201})),
         throwsA(
           isA<HwException>().having(
             (e) => e.toString(),
@@ -245,12 +356,18 @@ void main() {
         ),
       );
       expect(
-        () => allOff(hw, (state.link, state.coding)),
+        () => setIndicators(hw, (
+          state.link,
+          [for (final zone in state.zones) (zone, Indicator.off)],
+        )),
         throwsA(
           isA<HwException>().having(
             (e) => e.toString(),
             'message',
-            allOf(contains('Power button'), contains('do not report Off')),
+            allOf(
+              startsWith('Power button, Skull, Front light 1'),
+              contains('did not follow. The firmware said yes to Off'),
+            ),
           ),
         ),
       );
@@ -261,10 +378,8 @@ void main() {
       final state = readLeds(hw, null);
       final zone = setItems(hw, (
         state.link,
-        0,
-        0,
+        state.zones.first,
         {3: 201, 4: 106, 5: 75},
-        state.coding,
       ));
       expect(zone.rgb, 0xc96a4b);
       expect(hw.log, hasLength(3));
@@ -274,11 +389,11 @@ void main() {
       final hw = SimHw();
       final state = readLeds(hw, null);
       expect(
-        () => setItems(hw, (state.link, 0, 0, {0: 101}, state.coding)),
+        () => setItems(hw, (state.link, state.zones.first, {0: 101})),
         throwsA(isA<HwException>()),
       );
       expect(
-        () => setItems(hw, (state.link, 0, 0, {40: 1}, state.coding)),
+        () => setItems(hw, (state.link, state.zones.first, {40: 1})),
         throwsA(isA<HwException>()),
       );
       expect(hw.log, isEmpty);
@@ -287,12 +402,16 @@ void main() {
     test('turns everything off and saves only when asked', () {
       for (final coding in IndicatorCoding.values) {
         final hw = SimHw(indicatorCoding: coding);
-        final link = readLeds(hw, null).link;
-        final state = allOff(hw, (link, null));
-        expect(state.coding, coding);
-        expect(state.zones.every((z) => z.indicator == Indicator.off), isTrue);
+        final state = readLeds(hw, null);
+        final dark = setIndicators(hw, (
+          state.link,
+          [for (final zone in state.zones) (zone, Indicator.off)],
+        ));
+        expect(dark, hasLength(5));
+        expect(dark.map((z) => z.coding), everyElement(coding));
+        expect(dark.map((z) => z.indicator), everyElement(Indicator.off));
         expect(hw.saved, isFalse);
-        saveLeds(hw, link);
+        saveLeds(hw, state.link);
         expect(hw.saved, isTrue);
       }
     });
@@ -302,27 +421,55 @@ void main() {
       final sim = SimHw();
       final hub = Hub(SimBackend(sim));
       await hub.refresh();
-      expect(await hub.chooseIndicator(0, Indicator.drive), isNull);
-      expect(hub.leds!.zones.first.indicator, Indicator.drive);
-      expect(await hub.chooseIndicator(0, Indicator.network), isNull);
-      expect(hub.leds!.zones.first.indicator, Indicator.network);
-      expect(await hub.lightsOff(), isNull);
-      expect(
-        hub.leds!.zones.map((z) => z.indicator),
-        everyElement(Indicator.off),
-      );
+      LedZone power() => hub.leds!.zones.first;
+      expect(await hub.chooseIndicator(power(), Indicator.drive), isNull);
+      expect(power().indicator, Indicator.drive);
+      expect(await hub.chooseIndicator(power(), Indicator.network), isNull);
+      expect(power().indicator, Indicator.network);
       hub.dispose();
 
       // A change the firmware does not make: said plainly, nothing redrawn.
       final deaf = Hub(SimBackend(SimHw(deafLights: true)));
       await deaf.refresh();
-      final problem = await deaf.chooseIndicator(0, Indicator.drive);
+      final still = deaf.leds!.zones.first;
+      final problem = await deaf.chooseIndicator(still, Indicator.drive);
       expect(problem, contains('still reports Power state'));
       expect(deaf.leds!.zones.first.indicator, Indicator.powerState);
-      expect(await deaf.lightsOff(), contains('not report Off'));
+      expect(await deaf.lightsOff(), contains('did not follow'));
       expect(deaf.leds!.zones.first.indicator, Indicator.powerState);
+      expect(deaf.canRelight, isFalse);
       expect(deaf.busy, isFalse);
       deaf.dispose();
+    });
+
+    test('all off, and back on as they were', () async {
+      final sim = SimHw();
+      final hub = Hub(SimBackend(sim));
+      await hub.refresh();
+      final before = hub.leds!.zones;
+      expect((hub.lightsAreOff, hub.canRelight), (false, false));
+      expect(await hub.lightsOff(), isNull);
+      expect((hub.lightsAreOff, hub.canRelight), (true, true));
+      expect(await hub.relight(), isNull);
+      expect((hub.lightsAreOff, hub.canRelight), (false, false));
+      expect(
+        hub.leds!.zones.map((z) => (z.indicator, '${z.values}')),
+        before.map((z) => (z.indicator, '${z.values}')),
+      );
+      hub.dispose();
+    });
+
+    test('a light that changed meanwhile is read again, not written', () async {
+      final sim = SimHw();
+      final hub = Hub(SimBackend(sim));
+      await hub.refresh();
+      final power = hub.leds!.zones.first;
+      sim.wmiCall('SetLedIndicator', [0, Indicator.drive, 0, 0]);
+      sim.log.clear();
+      expect(await hub.changeLight(power, {0: 40}), contains('changed while'));
+      expect(sim.log, isEmpty);
+      expect(hub.leds!.zones.first.indicator, Indicator.drive);
+      hub.dispose();
     });
 
     test('the hub reads every light the way a switch showed', () async {
@@ -333,7 +480,8 @@ void main() {
       final hub = Hub(SimBackend(sim));
       await hub.refresh();
       expect(hub.leds!.coding, IndicatorCoding.number);
-      expect(await hub.chooseIndicator(0, Indicator.network), isNull);
+      final power = hub.leds!.zones.first;
+      expect(await hub.chooseIndicator(power, Indicator.network), isNull);
       expect(hub.leds!.coding, IndicatorCoding.bit);
       expect(hub.leds!.zones.map((z) => z.indicator), [
         Indicator.network,
@@ -640,6 +788,11 @@ void main() {
     );
     expect(hw.writes, isEmpty);
     expect((hw.inner as SimHw).log, isEmpty);
+    // What the firmware refuses to say is there in its own words.
+    final refusing = buildReport(SimHw(showing: {2: 4, 6: 9}), appVersion);
+    expect(refusing, contains('showing raw 0x4 = Always on'));
+    expect(refusing, contains('0=(e4 00 00 00) 1=(e4 00 00 00) 2=0 3=201'));
+    expect(refusing, contains('showing raw (e4 00 00 00) = unreadable'));
     expect(
       buildReport(SimHw(hasFirmware: false, driverPresent: false), appVersion),
       contains('failed'),

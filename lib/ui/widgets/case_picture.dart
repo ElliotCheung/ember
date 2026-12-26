@@ -42,6 +42,7 @@ class CasePicture extends StatefulWidget {
 /// dark or the firmware's answer made no sense.
 Color? litColor(LedZone zone, Color single) {
   if (!zone.lit) return null;
+  if (zone.greenToRed) return ArtInk.ledGreen;
   final rgb = zone.rgb;
   if (rgb != null) return ArtInk.led(rgb);
   final dual = zone.first(ItemKind.dualColor);

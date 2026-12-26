@@ -5,6 +5,7 @@ import 'package:ember/hw/sim.dart';
 import 'package:ember/launch.dart';
 import 'package:ember/screen/control.dart';
 import 'package:ember/ui/desk_widget.dart';
+import 'package:ember/ui/theme.dart';
 import 'package:ember/ui/widgets/case_picture.dart';
 import 'package:ember/ui/widgets/fan_art.dart';
 import 'package:ember/version.dart';
@@ -292,11 +293,76 @@ void main() {
     await press(tester, 'lights-keep');
     expect(sim.saved, isTrue);
 
+    final before = readLeds(sim, null).zones.map((z) => z.indicator).toList();
     await press(tester, 'lights-off');
     expect(
       readLeds(sim, null).zones.map((z) => z.indicator),
       everyElement(Indicator.off),
     );
+    // The way back is where the button was.
+    await press(tester, 'lights-back');
+    expect(readLeds(sim, null).zones.map((z) => z.indicator), before);
+    expect(find.byKey(const ValueKey('lights-off')), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('lights: the skull always on, with what the firmware has there', (
+    tester,
+  ) async {
+    final sim = await start(tester);
+    await go(tester, 'lights');
+    await press(tester, 'zone-2');
+    await press(tester, 'light-shows');
+    await tester.tap(find.text('Always on').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Skull did not change'), findsNothing);
+    expect(
+      find.text('Stays lit in the colour and style you pick'),
+      findsOneWidget,
+    );
+    // It is Solid from the start, so there is no speed to set.
+    expect(find.text('Speed'), findsNothing);
+    // No slider for a brightness that cannot be set, and why.
+    expect(find.byType(HandSlider), findsNothing);
+    expect(find.textContaining('none for Always on'), findsOneWidget);
+
+    await press(tester, 'swatch-Violet');
+    expect(readLeds(sim, null).zones[1].rgb, 0x7C4DFF);
+    await press(tester, 'light-item-1-1');
+    final skull = readLeds(sim, null).zones[1];
+    expect(behaviorNames[skull.first(ItemKind.behavior)!], 'Breathing');
+    expect(find.text('Speed'), findsOneWidget);
+    // All five lights are still there.
+    for (final type in [0, 2, 4, 5, 6]) {
+      expect(find.byKey(ValueKey('zone-$type')), findsOneWidget);
+    }
+    await finish(tester);
+  });
+
+  testWidgets('lights: a style nobody has picked is not shown as picked', (
+    tester,
+  ) async {
+    final sim = await start(
+      tester,
+      hw: SimHw(showing: {2: Indicator.software}),
+    );
+    await go(tester, 'lights');
+    await press(tester, 'zone-2');
+    expect(find.textContaining('Not set yet'), findsOneWidget);
+    await press(tester, 'light-item-1-0');
+    expect(find.textContaining('Not set yet'), findsNothing);
+    expect(readLeds(sim, null).zones[1].first(ItemKind.behavior), 0);
+    await finish(tester);
+  });
+
+  testWidgets('lights: green to red has no colour to pick', (tester) async {
+    await start(tester);
+    await go(tester, 'lights');
+    await press(tester, 'zone-6');
+    expect(find.text('Green to red'), findsOneWidget);
+    expect(find.text('Colour'), findsNothing);
+    await press(tester, 'light-item-0-1');
+    expect(find.text('Colour'), findsOneWidget);
     await finish(tester);
   });
 
@@ -343,7 +409,7 @@ void main() {
   testWidgets('lights: another zone and another state of the computer', (
     tester,
   ) async {
-    final sim = await start(tester);
+    final sim = await start(tester, hw: SimHw(lights: SimLights.specification));
     await go(tester, 'lights');
     await press(tester, 'zone-2');
     await press(tester, 'light-group-When asleep');
