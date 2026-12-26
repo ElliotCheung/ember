@@ -10,6 +10,21 @@ import 'package:ember/hw/sim.dart';
 import 'package:ember/version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Tells of two processor fans, an empty place and one of an unknown kind.
+class _SomeFans extends SimHw {
+  @override
+  Uint8List driverIo(int code, [List<int> input = const []]) =>
+      code == Ioctl.readFanSpeed
+      ? Uint8List.fromList([
+          ...[1, 1200 >> 8, 1200 & 0xff],
+          ...[0, 0, 0],
+          ...[7, 1300 >> 8, 1300 & 0xff],
+          ...[200, 1, 1],
+          ...[0, 0, 0, 0, 0, 0],
+        ])
+      : super.driverIo(code, input);
+}
+
 void main() {
   group('lights', () {
     test('reads every zone the firmware lists', () {
@@ -358,6 +373,14 @@ void main() {
         expect(state.fanBlock, isNull);
         expect(state.temperatures == null, ec == EcKind.nuc21);
       }
+    });
+
+    test('a second processor fan is read too, and what is no fan is not', () {
+      final fans = readFans(_SomeFans(), EcKind.nuc22);
+      expect(
+        [for (final fan in fans) (fan.name, fan.rpm)],
+        [('Processor fan', 1200), ('Processor fan 2', 1300)],
+      );
     });
 
     test('sends the firmware preset unchanged, by the right request', () {

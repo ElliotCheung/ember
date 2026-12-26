@@ -97,12 +97,13 @@ const _fanTypes = [
   'Processor fan 2',
 ];
 
+/// Whether [type] is a fan there is a name for.
+bool _isFan(int type) => type < _fanTypes.length && _fanTypes[type].isNotEmpty;
+
 class FanReading {
   final int type, rpm;
   const FanReading(this.type, this.rpm);
-  String get name => type < _fanTypes.length && _fanTypes[type].isNotEmpty
-      ? _fanTypes[type]
-      : 'Fan';
+  String get name => _isFan(type) ? _fanTypes[type] : 'Fan';
 }
 
 /// One power preset from the firmware: sustained and burst power in watts
@@ -522,7 +523,7 @@ List<FanReading> readFans(RawHw hw, EcKind ec) {
   if (ec == EcKind.bc) data = Uint8List.fromList([...data.sublist(1), 0]);
   return [
     for (var i = 0; i < 6; i++)
-      if (data[3 * i] != 0 && data[3 * i] < 6)
+      if (_isFan(data[3 * i]))
         FanReading(data[3 * i], (data[3 * i + 1] << 8) | data[3 * i + 2]),
   ];
 }
