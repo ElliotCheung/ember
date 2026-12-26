@@ -322,8 +322,8 @@ void paintPanel(
       row(
         'Graphics',
         gpu.celsius == null
-            ? '${gpu.load} %'
-            : '${gpu.load} %  ${gpu.celsius} °C',
+            ? '${gpu.load}%'
+            : '${gpu.load}%  ${gpu.celsius} °C',
         gpu.load! / 100,
       );
     }
@@ -336,7 +336,7 @@ void paintPanel(
   for (final drive in reading.drives) {
     row(
       'Drive ${drive.name}',
-      '${(drive.used * 100).round()} % full',
+      '${(drive.used * 100).round()}% full',
       drive.used,
     );
   }

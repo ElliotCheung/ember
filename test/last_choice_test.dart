@@ -170,7 +170,7 @@ void main() {
     for (var i = 0; i < 7; i++) {
       await tester.pump(const Duration(seconds: 2));
     }
-    expect(fans(), 'Fans held at 45 %');
+    expect(fans(), 'Fans held at 45%');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 3));

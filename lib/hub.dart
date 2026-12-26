@@ -596,7 +596,7 @@ class Hub extends ChangeNotifier {
   Future<String?> holdFans(int percent) async {
     _holding = true;
     try {
-      return await _write('Hold the fans at $percent %', () async {
+      return await _write('Hold the fans at $percent%', () async {
         // Whether anything can watch the temperature while the level is
         // held.
         final watched = reading.hottest != null;

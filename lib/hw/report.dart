@@ -82,13 +82,13 @@ String buildReport(RawHw hw, String appVersion) {
   for (final (fan, record) in records.indexed) {
     line(
       'fan ${fan + 1}: curve ${hex(record.curve)}, '
-      '${record.held ? 'held at ${record.percent} %' : 'following its curve'}',
+      '${record.held ? 'held at ${record.percent}%' : 'following its curve'}',
     );
   }
   line(
     'running: ${cooling.activeMode == null ? 'no preset matches' : fanModeName(cooling.activeMode!)}'
     '${cooling.fanLevel != null
-        ? ', every fan held at ${cooling.fanLevel} %'
+        ? ', every fan held at ${cooling.fanLevel}%'
         : cooling.fixedSpeed
         ? ', a fan is held at a fixed level'
         : ''}',

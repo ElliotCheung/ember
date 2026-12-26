@@ -104,7 +104,7 @@ void main() {
     expect(sim.log, isEmpty);
 
     await press(tester, 'fan-hold');
-    expect(find.text('Hold the fans at 52 %?'), findsOneWidget);
+    expect(find.text('Hold the fans at 52%?'), findsOneWidget);
     expect(sim.log, isEmpty);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -120,13 +120,13 @@ void main() {
     expect(now.activeMode, 1);
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('fan-level-now'))).data,
-      'Held at 52 %',
+      'Held at 52%',
     );
-    expect(find.text('The fans are held at 52 %'), findsOneWidget);
+    expect(find.text('The fans are held at 52%'), findsOneWidget);
     expect(find.byKey(const ValueKey('fan-held-note')), findsOneWidget);
     // No mode is shown as running while the fans ignore its curve.
     expect(find.text('Running now'), findsNothing);
-    expect(find.text('Held at 52 %'), findsWidgets);
+    expect(find.text('Held at 52%'), findsWidgets);
 
     await press(tester, 'fan-release');
     expect(sim.log, hasLength(2));

@@ -93,7 +93,7 @@ void main() {
     await hub.sample();
     await hub.sample();
     expect(hub.tries.all.map((one) => one.what), [
-      'Hold the fans at 40 %',
+      'Hold the fans at 40%',
       'Fans back to automatic, by Ember itself at 96 °C',
     ]);
   });
@@ -168,11 +168,11 @@ void main() {
 
   test('a change that never came back is on disk as just that', () async {
     final tries = Tries(path: path);
-    tries.begin('Hold the fans at 40 %');
+    tries.begin('Hold the fans at 40%');
     await tries.flush();
     expect(
       File(path).readAsStringSync(),
-      contains('Hold the fans at 40 %: no answer yet'),
+      contains('Hold the fans at 40%: no answer yet'),
     );
   });
 

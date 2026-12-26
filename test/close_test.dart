@@ -35,7 +35,7 @@ void main() {
     final answered = runner.tell('closeAsked');
     await tester.pumpAndSettle();
     expect(_question, findsOneWidget);
-    expect(find.textContaining('held at 60 %. With Ember'), findsOneWidget);
+    expect(find.textContaining('held at 60%. With Ember'), findsOneWidget);
     // Pressed again meanwhile: one question is enough.
     unawaited(runner.tell('closeAsked'));
     await tester.pumpAndSettle();

@@ -122,7 +122,7 @@ class DeskWidget extends StatelessWidget {
       final level = state?.fanLevel, mode = state?.activeMode;
       // What the fans are doing, when the controller can be read.
       final fans = level != null
-          ? 'Fans held at $level %'
+          ? 'Fans held at $level%'
           : state?.fixedSpeed == true
           ? 'A fan is held'
           : mode != null

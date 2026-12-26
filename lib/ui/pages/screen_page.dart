@@ -253,7 +253,7 @@ class _ScreenPageState extends State<ScreenPage> {
                 ),
                 SettingRow(
                   title: 'Brightness',
-                  description: '${_brightness ?? settings.screenBrightness} %',
+                  description: '${_brightness ?? settings.screenBrightness}%',
                   control: SizedBox(
                     width: 240,
                     child: HandSlider(

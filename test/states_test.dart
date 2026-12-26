@@ -51,7 +51,7 @@ void main() {
     final slider = find.byKey(const ValueKey('screen-brightness'));
     await tester.ensureVisible(slider);
     await tester.pump();
-    expect(find.text('60 %'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
 
     final box = tester.getRect(slider);
     final hand = await tester.startGesture(
@@ -62,7 +62,7 @@ void main() {
       await tester.pump();
     }
     // The number moved with the hand; nothing has been saved yet.
-    expect(find.text('60 %'), findsNothing);
+    expect(find.text('60%'), findsNothing);
     expect(saved, 0);
     expect(settings.screenBrightness, 60);
 
@@ -70,7 +70,7 @@ void main() {
     await tester.pump();
     expect(saved, 1);
     expect(settings.screenBrightness, isNot(60));
-    expect(find.text('${settings.screenBrightness} %'), findsOneWidget);
+    expect(find.text('${settings.screenBrightness}%'), findsOneWidget);
 
     // The keys do the same: saved when the key comes up.
     final before = settings.screenBrightness;

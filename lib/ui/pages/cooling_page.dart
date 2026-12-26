@@ -187,7 +187,7 @@ class CoolingPage extends StatelessWidget {
           value: '${fan.rpm}',
           unit: 'rpm',
           note: level != null
-              ? 'Held at $level %'
+              ? 'Held at $level%'
               : fan.rpm == 0
               ? 'Standing still'
               : null,
@@ -511,7 +511,7 @@ class _FanLevelState extends State<_FanLevel> {
         await showDialog<bool>(
               context: context,
               builder: (context) => PaperDialog(
-                title: Text('Hold the fans at $percent %?'),
+                title: Text('Hold the fans at $percent%?'),
                 content: Text(
                   'Every fan will run at $percent % of its full speed '
                   'whatever the temperature. The fans no longer speed up '
@@ -536,7 +536,7 @@ class _FanLevelState extends State<_FanLevel> {
                   FilledButton(
                     key: const ValueKey('confirm-hold'),
                     onPressed: () => Navigator.pop(context, true),
-                    child: Text('Hold at $percent %'),
+                    child: Text('Hold at $percent%'),
                   ),
                 ],
               ),
@@ -555,7 +555,7 @@ class _FanLevelState extends State<_FanLevel> {
         details: hub.tries.detailsOf(problem),
       );
     } else {
-      showToast(context, 'The fans are held at $percent %');
+      showToast(context, 'The fans are held at $percent%');
     }
   }
 
@@ -598,7 +598,7 @@ class _FanLevelState extends State<_FanLevel> {
               Expanded(
                 child: Text(
                   level != null
-                      ? 'Held at $level %'
+                      ? 'Held at $level%'
                       : state.fixedSpeed
                       ? 'A fan is held at a fixed level'
                       : 'Automatic',
@@ -664,7 +664,7 @@ class _FanLevelState extends State<_FanLevel> {
               FilledButton(
                 key: const ValueKey('fan-hold'),
                 onPressed: free && _percent != level ? _hold : null,
-                child: Text('Hold at $_percent %'),
+                child: Text('Hold at $_percent%'),
               ),
               Button(
                 key: const ValueKey('fan-release'),

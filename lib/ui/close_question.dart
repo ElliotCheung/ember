@@ -22,7 +22,7 @@ Future<bool> mayClose(BuildContext context, Hub hub) async {
       key: const ValueKey('close-question'),
       title: const Text('Close Ember while the fans are held?'),
       content: Text(
-        '${level == null ? 'A fan is held at a fixed level' : 'The fans are held at $level %'}. '
+        '${level == null ? 'A fan is held at a fixed level' : 'The fans are held at $level%'}. '
         'With Ember closed nothing watches the temperature, and the fans do '
         'not speed up when the NUC gets hot.',
       ),
